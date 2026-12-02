@@ -1,0 +1,31 @@
+from django.conf import settings
+from django.db import models
+
+
+class Notification(models.Model):
+    VERBS = {
+        'reaction': 'reacted to your post',
+        'comment': 'commented on your post',
+        'reply': 'replied to your comment',
+        'share': 'shared your post',
+        'friend_request': 'sent you a friend request',
+        'friend_accept': 'accepted your friend request',
+        'group_join_request': 'asked to join your group',
+        'group_approved': 'approved your request to join the group',
+    }
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    verb = models.CharField(max_length=30, choices=[(k, k) for k in VERBS])
+    post = models.ForeignKey('posts.Post', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    comment = models.ForeignKey('posts.Comment', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    group = models.ForeignKey('communities.Group', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['recipient', 'read'])]
+        ordering = ['-id']
+
+    @property
+    def message(self):
+        return f'{self.actor.full_name} {self.VERBS[self.verb]}'

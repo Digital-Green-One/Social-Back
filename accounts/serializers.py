@@ -1,0 +1,136 @@
+import re
+
+from django.contrib.auth import password_validation
+from rest_framework import serializers
+
+from core.fields import RelativeImageField
+from core.uploads import validate_image_file
+
+from .models import User
+
+RESERVED = {'me', 'admin', 'api', 'root', 'support', 'settings'}
+
+
+class MiniUserSerializer(serializers.ModelSerializer):
+    full_name = serializers.CharField(read_only=True)
+    avatar = RelativeImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'full_name', 'first_name', 'last_name', 'avatar']
+        read_only_fields = fields
+
+
+class UserWithStatusSerializer(MiniUserSerializer):
+    """Mini user + the viewer's relationship to them (needs context['status_map'])."""
+    friendship_status = serializers.SerializerMethodField()
+
+    class Meta(MiniUserSerializer.Meta):
+        fields = MiniUserSerializer.Meta.fields + ['friendship_status']
+        read_only_fields = fields
+
+    def get_friendship_status(self, obj):
+        viewer = self.context['request'].user
+        if obj.pk == viewer.pk:
+            return 'self'
+        return self.context.get('status_map', {}).get(obj.pk, 'none')
+
+
+class MeSerializer(MiniUserSerializer):
+    cover = RelativeImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = MiniUserSerializer.Meta.fields + [
+            'email', 'bio', 'location', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
+        ]
+        read_only_fields = fields
+
+
+class MeUpdateSerializer(serializers.ModelSerializer):
+    avatar = serializers.ImageField(required=False, validators=[validate_image_file])
+    cover = serializers.ImageField(required=False, validators=[validate_image_file])
+    remove_avatar = serializers.BooleanField(required=False, write_only=True)
+    remove_cover = serializers.BooleanField(required=False, write_only=True)
+    first_name = serializers.CharField(max_length=60, required=False)
+    last_name = serializers.CharField(max_length=60, required=False)
+
+    class Meta:
+        model = User
+        fields = ['first_name', 'last_name', 'bio', 'location', 'workplace', 'education', 'website', 'birthday',
+                  'avatar', 'cover', 'remove_avatar', 'remove_cover']
+
+    def validate_first_name(self, v):
+        if not v.strip():
+            raise serializers.ValidationError('First name is required.')
+        return v.strip()
+
+    def update(self, instance, validated):
+        for flag, field in (('remove_avatar', 'avatar'), ('remove_cover', 'cover')):
+            if validated.pop(flag, False) and field not in validated:
+                getattr(instance, field).delete(save=False)
+                setattr(instance, field, None)
+        # Replacing a file: drop the old one from storage.
+        for field in ('avatar', 'cover'):
+            if field in validated and getattr(instance, field):
+                getattr(instance, field).delete(save=False)
+        return super().update(instance, validated)
+
+
+class RegisterSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=30)
+    email = serializers.EmailField()
+    first_name = serializers.CharField(max_length=60)
+    last_name = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
+    password = serializers.CharField(write_only=True, max_length=128)
+
+    def validate_username(self, v):
+        v = v.strip()
+        if not re.fullmatch(r'[A-Za-z0-9_]{3,30}', v):
+            raise serializers.ValidationError('Use 3-30 letters, numbers or underscores.')
+        if v.lower() in RESERVED or User.objects.filter(username__iexact=v).exists():
+            raise serializers.ValidationError('This username is not available.')
+        return v
+
+    def validate_email(self, v):
+        v = v.strip().lower()
+        if User.objects.filter(email__iexact=v).exists():
+            raise serializers.ValidationError('This email is already registered.')
+        return v
+
+    def validate_first_name(self, v):
+        if not v.strip():
+            raise serializers.ValidationError('First name is required.')
+        return v.strip()
+
+    def validate(self, attrs):
+        candidate = User(username=attrs['username'], email=attrs['email'], first_name=attrs['first_name'])
+        try:
+            password_validation.validate_password(attrs['password'], candidate)
+        except Exception as e:  # django ValidationError -> DRF
+            raise serializers.ValidationError({'password': list(getattr(e, 'messages', [str(e)]))})
+        return attrs
+
+    def create(self, validated):
+        return User.objects.create_user(**validated)
+
+
+class LoginSerializer(serializers.Serializer):
+    login = serializers.CharField()
+    password = serializers.CharField()
+
+
+class PasswordChangeSerializer(serializers.Serializer):
+    old_password = serializers.CharField()
+    new_password = serializers.CharField(max_length=128)
+
+
+class ProfileSerializer(MiniUserSerializer):
+    cover = RelativeImageField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = MiniUserSerializer.Meta.fields + [
+            'cover', 'bio', 'location', 'workplace', 'education', 'website', 'date_joined',
+        ]
+        read_only_fields = fields

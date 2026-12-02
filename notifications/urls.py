@@ -1,0 +1,10 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path('', views.NotificationList.as_view()),
+    path('unread-count/', views.unread_count),
+    path('read/', views.mark_all_read),
+    path('<int:pk>/read/', views.mark_read),
+]
