@@ -1,0 +1,52 @@
+# Hubbly API – Django REST Framework
+
+REST backend for a Facebook-style social network: profiles, friends, posts with media, reactions, threaded comments,
+shares, saved posts, privacy, groups, marketplace listings with discussion, 24-hour stories, 1:1 chat and notifications.
+The endpoint contract is in [API.md](API.md). The matching frontend lives in the sibling project `social-web` (Next.js).
+
+**Stack:** Python 3.10+ · Django 5.2 · DRF 3.18 · SimpleJWT (rotating + blacklisted refresh tokens) · Pillow · SQLite (PostgreSQL optional)
+
+## Setup
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env            # optional; sensible dev defaults without it
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py seed_demo      # optional demo data (users alice, bob, carla, dev, eva / password123)
+.venv/bin/python manage.py createsuperuser   # optional, for /admin/ (reports, moderation)
+.venv/bin/python manage.py runserver 8000    # http://localhost:8000/api/
+```
+
+## Tests
+```bash
+.venv/bin/python manage.py test        # 40 tests: auth, friends, privacy, groups, marketplace, stories, chat, query counts
+```
+
+## Design notes
+- **One visibility function.** `posts/selectors.py::visible_posts(user)` decides what a user may see (public / friends / only me /
+  group membership). Every endpoint that returns or touches a post (feed, detail, comments, reactions, shares, saves, reports,
+  search, profile, group feed) is built on it, so privacy cannot be bypassed through a side door. Invisible = `404`.
+- **Counts are exact** (subqueries, not join-multiplied aggregates) and list endpoints use a constant number of queries (tested).
+- **Friendships** are one canonical row per pair (`user1_id < user2_id`, unique + check constraints); a request in the opposite
+  direction is treated as acceptance, so duplicate/crossed requests can't exist.
+- **Uploads** get random file names and are validated by extension *and* content (Pillow for images, magic bytes for video);
+  limits: images 10 MB, videos 50 MB, ≤10 files per post. Files are deleted from storage when their post/story is deleted.
+- **Pagination**: cursor-based for feeds/comments/messages/notifications (stable while new items arrive), page-number elsewhere.
+  Media URLs in responses are relative (`/media/...`) so they work behind the Next.js proxy.
+- **Chat/notifications** are plain REST + client polling (no websockets/Channels/Redis required).
+
+## Configuration (env vars or `.env`)
+`DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
+`DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`.
+
+## Production checklist
+- `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run behind gunicorn/uvicorn.
+- Serve `MEDIA_ROOT` from nginx or object storage (Django only serves media when `DEBUG=true`); consider re-encoding uploads / virus scanning.
+- Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
+- Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
+- Not included: email verification / password reset, blocking users, real-time sockets, full-text search engine, video transcoding.
+
+## Admin panel (`/admin/`)
+Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
+comments, **reports queue** (resolve / hide / delete the reported post), groups (members inline), marketplace listings, stories, friendships and
+notifications. Private chat messages are deliberately **not** exposed in the admin.
