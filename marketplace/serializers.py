@@ -1,0 +1,31 @@
+from decimal import Decimal
+
+from rest_framework import serializers
+
+from .models import Listing
+
+
+class ListingInputSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0'))
+    category = serializers.ChoiceField(choices=Listing.CATEGORIES)
+    condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], default='good')
+    location = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    description = serializers.CharField(max_length=5000, required=False, allow_blank=True, default='')
+    media = serializers.ListField(child=serializers.FileField(), required=False, max_length=10)
+
+    def validate_title(self, v):
+        v = v.strip()
+        if not v:
+            raise serializers.ValidationError('Title is required.')
+        return v
+
+
+class ListingUpdateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=120, required=False)
+    price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0'), required=False)
+    category = serializers.ChoiceField(choices=Listing.CATEGORIES, required=False)
+    condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], required=False)
+    location = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    description = serializers.CharField(max_length=5000, required=False, allow_blank=True)
+    status = serializers.ChoiceField(choices=[Listing.AVAILABLE, Listing.SOLD], required=False)
