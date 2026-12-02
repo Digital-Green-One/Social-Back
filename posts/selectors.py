@@ -1,0 +1,63 @@
+"""All post visibility rules live here. Every endpoint that returns or accepts a post goes through
+`visible_posts` so privacy cannot be bypassed by a side door (comments, reactions, shares, search...)."""
+from django.db.models import Count, Exists, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+
+from communities.services import approved_group_ids
+from friends.services import friend_ids
+
+from .models import REACTION_TYPES, Comment, Post, Reaction, SavedPost
+
+
+def visible_posts(user):
+    """Posts `user` is allowed to see."""
+    friends = friend_ids(user)
+    my_groups = approved_group_ids(user)
+    own = Q(author=user, group__isnull=True)
+    personal = Q(group__isnull=True) & (
+        Q(privacy=Post.PUBLIC) | (Q(privacy=Post.FRIENDS) & Q(author_id__in=friends))
+    )
+    in_group = Q(group__isnull=False) & (Q(group__privacy='public') | Q(group_id__in=my_groups))
+    return Post.objects.filter(own | personal | in_group)
+
+
+def annotate_posts(qs, user):
+    """Add counts / viewer state with subqueries (no join multiplication) and avoid N+1 on relations."""
+    def count_of(model, field='post'):
+        return Coalesce(Subquery(
+            model.objects.filter(**{field: OuterRef('pk')}).order_by().values(field).annotate(c=Count('pk')).values('c')
+        ), Value(0))
+
+    qs = qs.select_related('author', 'group', 'shared_post__author', 'shared_post__group', 'listing',
+                           'shared_post__listing').prefetch_related('media', 'shared_post__media')
+    qs = qs.annotate(
+        comment_total=count_of(Comment),
+        share_total=Coalesce(Subquery(
+            Post.objects.filter(shared_post=OuterRef('pk')).order_by().values('shared_post').annotate(c=Count('pk')).values('c')
+        ), Value(0)),
+        is_saved=Exists(SavedPost.objects.filter(post=OuterRef('pk'), user=user)),
+        my_reaction_type=Subquery(Reaction.objects.filter(post=OuterRef('pk'), user=user).values('type')[:1]),
+    )
+    # Per-type counts: one join to reactions only, so these are exact.
+    return qs.annotate(**{
+        f'rc_{t}': Count('reactions', filter=Q(reactions__type=t)) for t in REACTION_TYPES
+    })
+
+
+def get_visible_post(user, pk, annotated=True):
+    qs = visible_posts(user)
+    if annotated:
+        qs = annotate_posts(qs, user)
+    return get_object_or_404(qs, pk=pk)
+
+
+def feed_posts(user):
+    friends = friend_ids(user)
+    return visible_posts(user).filter(
+        Q(group__isnull=True, author_id__in=[*friends, user.pk]) | Q(group_id__in=approved_group_ids(user))
+    ).exclude(kind=Post.LISTING)
+
+
+def explore_posts(user):
+    return visible_posts(user).filter(group__isnull=True, privacy=Post.PUBLIC).exclude(kind=Post.LISTING)
