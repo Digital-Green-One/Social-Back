@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from stories.models import Story
+from apps.stories.models import Story
 
 from .base import Base, mp4, png
 

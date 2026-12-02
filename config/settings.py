@@ -43,15 +43,15 @@ INSTALLED_APPS = [
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
-    'core',
-    'accounts',
-    'friends',
-    'posts',
-    'communities',
-    'marketplace',
-    'stories',
-    'chat',
-    'notifications',
+    'apps.core',
+    'apps.accounts',
+    'apps.friends',
+    'apps.posts',
+    'apps.communities',
+    'apps.marketplace',
+    'apps.stories',
+    'apps.chat',
+    'apps.notifications',
 ]
 
 MIDDLEWARE = [
@@ -121,7 +121,7 @@ DATA_UPLOAD_MAX_NUMBER_FILES = 12
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
     'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
-    'DEFAULT_PAGINATION_CLASS': 'core.pagination.StandardPage',
+    'DEFAULT_PAGINATION_CLASS': 'apps.core.pagination.StandardPage',
     'DEFAULT_PARSER_CLASSES': [
         'rest_framework.parsers.JSONParser',
         'rest_framework.parsers.MultiPartParser',

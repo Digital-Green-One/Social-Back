@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 from rest_framework.test import APIClient, APITestCase
 
-from accounts.models import User
+from apps.accounts.models import User
 
 
 def png(name='pic.png', size=(8, 8), color='red'):

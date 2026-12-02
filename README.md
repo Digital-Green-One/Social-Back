@@ -22,8 +22,19 @@ cp .env.example .env            # optional; sensible dev defaults without it
 .venv/bin/python manage.py test        # 40 tests: auth, friends, privacy, groups, marketplace, stories, chat, query counts
 ```
 
+## Project layout
+```
+config/        settings, root urls, wsgi/asgi
+apps/          all Django apps live here (referenced as apps.<name>)
+  core/ accounts/ friends/ posts/ communities/ marketplace/ stories/ chat/ notifications/
+tests/         API test suite
+manage.py
+```
+Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<name>`, then set `name = 'apps.<name>'` in its
+`apps.py` and add `'apps.<name>'` to `INSTALLED_APPS`.
+
 ## Design notes
-- **One visibility function.** `posts/selectors.py::visible_posts(user)` decides what a user may see (public / friends / only me /
+- **One visibility function.** `apps/posts/selectors.py::visible_posts(user)` decides what a user may see (public / friends / only me /
   group membership). Every endpoint that returns or touches a post (feed, detail, comments, reactions, shares, saves, reports,
   search, profile, group feed) is built on it, so privacy cannot be bypassed through a side door. Invisible = `404`.
 - **Counts are exact** (subqueries, not join-multiplied aggregates) and list endpoints use a constant number of queries (tested).

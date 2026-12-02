@@ -1,8 +1,8 @@
 from django.test import Client
 from django.urls import reverse
 
-from accounts.models import User
-from posts.models import Post, Report
+from apps.accounts.models import User
+from apps.posts.models import Post, Report
 
 from .base import Base, png
 

@@ -1,0 +1,116 @@
+from django.db import IntegrityError, transaction
+from django.db.models import Count, OuterRef, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.accounts.models import User
+from apps.accounts.serializers import MiniUserSerializer
+from apps.core.mixins import paginate
+from apps.core.pagination import NewestFirstCursor, StandardPage
+
+from .models import Conversation, Message, Participant
+from .serializers import MessageInputSerializer, MessageSerializer
+
+
+def my_participations(user):
+    """Rows of *my* membership in conversations, annotated with unread count and last message id."""
+    unread = Message.objects.filter(conversation=OuterRef('conversation_id'), id__gt=OuterRef('last_read_id')) \
+        .exclude(sender=OuterRef('user_id')).order_by().values('conversation').annotate(c=Count('id')).values('c')
+    last_id = Message.objects.filter(conversation=OuterRef('conversation_id')).order_by('-id').values('id')[:1]
+    return (Participant.objects.filter(user=user)
+            .select_related('conversation')
+            .annotate(unread=Coalesce(Subquery(unread), Value(0)), last_message_id=Subquery(last_id)))
+
+
+def serialize_conversations(participations, me):
+    parts = list(participations)
+    conv_ids = [p.conversation_id for p in parts]
+    others = {}
+    for p in Participant.objects.filter(conversation_id__in=conv_ids).exclude(user=me).select_related('user'):
+        others[p.conversation_id] = p.user
+    msgs = {m.id: m for m in Message.objects.filter(id__in=[p.last_message_id for p in parts if p.last_message_id])}
+    out = []
+    for p in parts:
+        last = msgs.get(p.last_message_id)
+        out.append({
+            'id': p.conversation_id,
+            'user': MiniUserSerializer(others[p.conversation_id]).data if p.conversation_id in others else None,
+            'last_message': {'id': last.id, 'content': last.content, 'sender_id': last.sender_id,
+                             'created_at': last.created_at} if last else None,
+            'unread_count': p.unread,
+            'updated_at': p.conversation.updated_at,
+        })
+    return out
+
+
+def conversation_for(user, pk):
+    """404 unless `user` participates: non-participants can never read or write."""
+    return get_object_or_404(my_participations(user), conversation_id=pk)
+
+
+class ConversationListCreateView(APIView):
+    def get(self, request):
+        qs = my_participations(request.user).order_by('-conversation__updated_at', '-conversation_id')
+        paginator = StandardPage()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response(serialize_conversations(page, request.user))
+
+    def post(self, request):
+        try:
+            other_id = int(request.data.get('user_id'))
+        except (TypeError, ValueError):
+            raise serializers.ValidationError({'user_id': ['A valid user id is required.']})
+        if other_id == request.user.pk:
+            raise serializers.ValidationError({'detail': 'You cannot message yourself.'})
+        other = get_object_or_404(User, pk=other_id, is_active=True)
+        key = '-'.join(map(str, sorted([request.user.pk, other.pk])))
+        try:
+            with transaction.atomic():
+                conv, created = Conversation.objects.get_or_create(pair_key=key)
+        except IntegrityError:
+            conv, created = Conversation.objects.get(pair_key=key), False
+        if created:
+            Participant.objects.bulk_create([Participant(conversation=conv, user=request.user),
+                                             Participant(conversation=conv, user=other)])
+        part = conversation_for(request.user, conv.pk)
+        return Response(serialize_conversations([part], request.user)[0], status=201 if created else 200)
+
+
+class ConversationDetailView(APIView):
+    def get(self, request, pk):
+        return Response(serialize_conversations([conversation_for(request.user, pk)], request.user)[0])
+
+
+class MessageListCreateView(APIView):
+    def get(self, request, pk):
+        conversation_for(request.user, pk)
+        qs = Message.objects.filter(conversation_id=pk).select_related('sender')
+        return paginate(self, request, qs, NewestFirstCursor, MessageSerializer)
+
+    def post(self, request, pk):
+        conversation_for(request.user, pk)
+        s = MessageInputSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        with transaction.atomic():
+            msg = Message.objects.create(conversation_id=pk, sender=request.user, content=s.validated_data['content'])
+            Conversation.objects.filter(pk=pk).update(updated_at=timezone.now())
+            # Sending implies you have read everything up to your own message.
+            Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=msg.id)
+        return Response(MessageSerializer(msg).data, status=201)
+
+
+class MarkReadView(APIView):
+    def post(self, request, pk):
+        conversation_for(request.user, pk)
+        last = Message.objects.filter(conversation_id=pk).order_by('-id').values_list('id', flat=True).first() or 0
+        Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=last)
+        return Response(status=204)
+
+
+class UnreadCountView(APIView):
+    def get(self, request):
+        return Response({'count': my_participations(request.user).filter(unread__gt=0).count()})

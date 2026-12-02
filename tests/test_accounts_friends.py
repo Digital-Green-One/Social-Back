@@ -1,9 +1,9 @@
 from django.test import override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import User
-from friends.models import FriendRequest, Friendship
-from notifications.models import Notification
+from apps.accounts.models import User
+from apps.friends.models import FriendRequest, Friendship
+from apps.notifications.models import Notification
 
 from .base import Base, png
 

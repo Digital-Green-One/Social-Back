@@ -1,8 +1,8 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from communities.models import Group, Membership
-from notifications.models import Notification
-from posts.models import Post
+from apps.communities.models import Group, Membership
+from apps.notifications.models import Notification
+from apps.posts.models import Post
 
 from .base import Base, mp4, png
 
@@ -206,7 +206,7 @@ class PostTests(Base):
         self.assertIsNone(second['next'])
         # deleting a post removes its files from storage
         p = self.client_for(self.a).post('/api/posts/', {'content': 'm', 'media': png()}, format='multipart').data
-        from posts.models import PostMedia
+        from apps.posts.models import PostMedia
         path = PostMedia.objects.get(pk=p['media'][0]['id']).file.path
         import os
         self.assertTrue(os.path.exists(path))
