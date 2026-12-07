@@ -195,3 +195,12 @@ class SavedListingAlertTests(TrustBase):
         self.cs.post('/api/users/buyer/block/')
         self.cs.patch(self.url, {'status': 'sold'}, format='json')
         self.assertEqual(Notification.objects.filter(recipient=self.buyer).count(), 0)
+
+    def test_repeated_price_cuts_do_not_pile_up_while_the_alert_is_unread(self):
+        """T-05: a seller shaving the price ten times must not send ten alerts; a new alert is allowed once read."""
+        for price in ('90', '80', '70'):
+            self.cs.patch(self.url, {'price': price}, format='json')
+        self.assertEqual(self.alerts(self.buyer, 'price_drop'), 1)
+        self.cb.post('/api/notifications/read/')                                # buyer reads it...
+        self.cs.patch(self.url, {'price': '60'}, format='json')                 # ...so the next cut is news again
+        self.assertEqual(self.alerts(self.buyer, 'price_drop'), 2)
