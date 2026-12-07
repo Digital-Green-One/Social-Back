@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
+from apps.core.live import jsonable, push
 from apps.core.mixins import paginate
 from apps.friends.services import blocked_ids, is_blocked_between
 from apps.core.pagination import NewestFirstCursor, StandardPage
@@ -122,7 +123,11 @@ class MessageListCreateView(APIView):
             Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=msg.id)
         msg = (Message.objects.select_related('sender', 'about_post__listing').prefetch_related('about_post__media')
                .get(pk=msg.pk))
-        return Response(MessageSerializer(msg).data, status=201)
+        data = MessageSerializer(msg).data
+        # Live push to everyone in the conversation (the sender's other tabs too), after the checks above passed.
+        push(Participant.objects.filter(conversation_id=pk).values_list('user_id', flat=True),
+             {'type': 'message', 'conversation_id': pk, 'message': jsonable(data)})
+        return Response(data, status=201)
 
 
 class MarkReadView(APIView):
@@ -130,6 +135,7 @@ class MarkReadView(APIView):
         conversation_for(request.user, pk)
         last = Message.objects.filter(conversation_id=pk).order_by('-id').values_list('id', flat=True).first() or 0
         Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=last)
+        push([request.user.pk], {'type': 'read', 'conversation_id': pk})  # my other tabs refresh their badges
         return Response(status=204)
 
 
