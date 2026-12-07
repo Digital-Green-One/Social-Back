@@ -148,5 +148,16 @@ class Command(BaseCommand):
                           ('alice', 'No worries. Parkrun on Saturday?')):
             api[who].post(f'/api/chat/conversations/{conv}/messages/', {'content': text}, format='json')
 
+        # moderation demo: a staff account, user reports and an automatic spam flag
+        if not User.objects.filter(username='moderator').exists():
+            User.objects.create_user(username='moderator', email='moderator@example.com', password=PASSWORD,
+                                     first_name='Morgan', last_name='(staff)', is_staff=True)
+        api['bob'].post(f'/api/posts/{p4}/report/', {'reason': 'other', 'details': 'Off-topic for this feed'}, format='json')
+        api['carla'].post(f'/api/posts/{p4}/report/', {'reason': 'spam', 'details': 'Looks like engagement bait'}, format='json')
+        spam_text = 'Click here to win a free phone!!! limited offer, visit my page now'
+        for _ in range(3):
+            post('eva', spam_text)          # the third copy trips the duplicate-flood filter -> automatic report
+
         self.stdout.write(self.style.SUCCESS(
-            f'Seeded. Log in as {", ".join(names)} (password: {PASSWORD}).'))
+            f'Seeded. Log in as {", ".join(names)} (password: {PASSWORD}).\n'
+            f'Admin panel demo: log in as moderator (staff, same password). DEV DATA ONLY.'))

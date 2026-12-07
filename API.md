@@ -13,7 +13,7 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
   Optional `?page_size=` (max 50).
 - **Errors.** 400 → `{ "field": ["msg"], "non_field_errors": [...] }` or `{ "detail": "msg" }`. 401 → `{ "detail": ... }` (access token expired → call refresh, retry once). 403/404 → `{ "detail": ... }`.
 - **Mini user**: `{ id, username, full_name, first_name, last_name, avatar }`
-- **friendship_status**: `"self" | "friends" | "request_sent" | "request_received" | "none"`
+- **friendship_status**: `"self" | "friends" | "request_sent" | "request_received" | "blocked" | "none"` (`"blocked"` = you blocked them; if they blocked you the profile simply 404s)
 - **Privacy**: `"public" | "friends" | "only_me"`
 - **Reaction types**: `like, love, haha, wow, sad, angry`
 
@@ -138,3 +138,62 @@ verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_jo
 
 ## Search
 `GET /search/?q=` (≥2 chars) → `{users:[Mini+friendship_status], groups:[Group], posts:[Post], listings:[Post]}` (≤10/≤20 each).
+
+---
+
+# Admin / moderation API (platform staff only)
+Every `/api/admin/*` endpoint requires a logged-in user with `is_staff = true`; everyone else gets **403**. `GET /users/me/` now also returns `is_staff` and `is_superuser`.
+Staff see all content regardless of privacy (needed for moderation). Every change is recorded in the moderation log.
+
+**AdminUser**: `{ id, username, email, full_name, avatar, is_active, is_staff, is_superuser, date_joined, last_login, post_count, comment_count, friend_count, reports_against }`
+**AdminPost**: `{ id, kind, author: Mini, group: {id,name}|null, content, privacy, is_hidden, created_at, media:[{id,url,type}], comment_count, reaction_count, report_count, open_report_count, listing: Listing|null }`
+**AdminReport**: `{ id, reason, details, resolved, resolution: ""|"dismissed"|"post_hidden"|"post_deleted"|"author_deactivated", resolved_by: Mini|null, resolved_at, created_at, reporter: Mini|null, post: AdminPost }` (`reporter: null` = flagged automatically by the spam filter)
+
+| | |
+|---|---|
+| `GET /admin/stats/` | `{ users:{total,active,new_7d,staff}, posts:{total,new_7d,listings}, comments:{total}, groups:{total}, stories_active, reports:{open,total}, signups_by_day:[{date,count}], posts_by_day:[{date,count}] }` (last 14 days, oldest first, zero-filled) |
+| `GET /admin/users/?q=&status=all\|active\|inactive\|staff&ordering=` (page) | AdminUser[]. `ordering`: `date_joined`, `-date_joined` (default), `last_login`, `-last_login`, `-post_count`, `-reports_against` |
+| `GET /admin/users/{id}/` | AdminUser + `bio, location, workplace, education, website, birthday, cover, recent_posts: AdminPost[≤5], recent_reports: AdminReport[≤5]` (reports against this user's posts) |
+| `PATCH /admin/users/{id}/` `{is_active?, is_staff?, note?}` | AdminUser. You can't modify yourself (400). Staff may (de)activate ordinary users; changing `is_staff` or touching staff/superusers needs a superuser (403 otherwise). A deactivated user is logged out and cannot log in. |
+| `GET /admin/posts/?q=&kind=post\|listing\|share&privacy=&author=<username>&group=<id>&reported=1` (cursor, newest first) | AdminPost[] |
+| `GET /admin/posts/{id}/` | AdminPost + `reports: AdminReport-without-post[]` |
+| `POST /admin/posts/{id}/hide/` `{note?}` · `POST /admin/posts/{id}/unhide/` `{note?}` | AdminPost. A hidden post (`is_hidden: true`) is visible to its **author only**, in any context including group posts; nothing is deleted. |
+| `DELETE /admin/posts/{id}/?note=` | 204 (permanent; also removes its reports/comments/files) |
+| `GET /admin/comments/?q=&author=<username>` (cursor) | `{id, post_id, author: Mini, content, parent, created_at}[]` · `DELETE /admin/comments/{id}/` → 204 |
+| `GET /admin/reports/?status=open\|resolved\|all&reason=` (cursor, newest first; default `open`) | AdminReport[] |
+| `POST /admin/reports/{id}/resolve/` `{action:"dismiss"\|"hide_post"\|"delete_post"\|"deactivate_author", note?}` | Applies to ALL open reports on that post. Returns `{resolved: n, report: AdminReport\|null}` (`report` is null after `delete_post`, since the post and its reports are gone — see the log) |
+| `GET /admin/groups/?q=` (page) | Group (see Groups) + `posts_count` · `DELETE /admin/groups/{id}/` → 204 |
+| `GET /admin/log/` (cursor) | `{id, admin: Mini, action, target_type, target_id, target_label, note, created_at}[]` |
+
+
+
+## Automatic spam filter
+New posts/listings are checked by simple heuristics (`apps/moderation/spam.py`): the same text posted 3+ times in 24h, 6+ links in one post, or a brand-new account (<48h) posting links 3+ times in an hour. A hit never deletes anything: it files a report with `reporter: null` and `reason: "spam"` so a moderator decides.
+
+## Rate limits and uploads
+Write requests (POST/PUT/PATCH/DELETE) are limited to 120/min per user (`WRITE_THROTTLE`), login/register/password-reset to 30/min per IP (`AUTH_THROTTLE`); exceeding returns **429**. Uploaded photos are re-encoded so EXIF/GPS metadata is never stored. One post's uploads may total at most 100 MB.
+
+---
+
+# Safety & account lifecycle (added)
+
+## Blocking
+| | |
+|---|---|
+| `POST /users/{username}/block/` | 204. Also removes any friendship and pending requests between you two. |
+| `DELETE /users/{username}/block/` | 204 (unblock) |
+| `GET /users/blocked/` (page) | Mini user[] you have blocked |
+
+Effects (both directions): neither can see the other's posts, comments, stories, profile (404), search results or suggestions; no friend requests, messages, reactions or notifications between them. Blocked users are not told.
+
+## Password reset (no login needed; throttled)
+| | |
+|---|---|
+| `POST /auth/password-reset/` `{email}` | **Always 204** (never reveals whether the email exists). Emails a link `<FRONTEND_URL>/reset-password?uid=<uid>&token=<token>` (in dev the email is printed in the API terminal). |
+| `POST /auth/password-reset/confirm/` `{uid, token, new_password}` | 204 on success (all existing sessions are revoked). 400 `{detail:"This reset link is invalid or has expired."}` or `{new_password:[...]}` |
+
+## Account deletion & data export (GDPR-style)
+| | |
+|---|---|
+| `GET /users/me/export/` | JSON file download (`Content-Disposition: attachment`) with profile, posts, comments, friends, groups, listings, messages you sent. |
+| `DELETE /users/me/` `{password}` | 204: permanently deletes your account, posts, comments, stories, messages and uploaded files. 400 `{password:[...]}` if wrong. Superusers can't self-delete (400). |

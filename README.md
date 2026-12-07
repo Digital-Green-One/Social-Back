@@ -4,7 +4,7 @@ REST backend for a Facebook-style social network: profiles, friends, posts with 
 shares, saved posts, privacy, groups, marketplace listings with discussion, 24-hour stories, 1:1 chat and notifications.
 The endpoint contract is in [API.md](API.md). The matching frontend lives in the sibling project `social-web` (Next.js).
 
-**Stack:** Python 3.10+ · Django 5.2 · DRF 3.18 · SimpleJWT (rotating + blacklisted refresh tokens) · Pillow · SQLite (PostgreSQL optional)
+**Stack:** Python 3.10+ · Django 5.2 · DRF 3.18 · SimpleJWT (rotating + blacklisted refresh tokens) · Pillow · WhiteNoise · SQLite in dev, PostgreSQL in Docker/CI
 
 ## Setup
 ```bash
@@ -19,7 +19,7 @@ cp .env.example .env            # optional; sensible dev defaults without it
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test        # 40 tests: auth, friends, privacy, groups, marketplace, stories, chat, query counts
+.venv/bin/python manage.py test      # 62 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -56,6 +56,22 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
 - Not included: email verification / password reset, blocking users, real-time sockets, full-text search engine, video transcoding.
+
+## Safety, moderation and account lifecycle
+- **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,
+  **report queue** (dismiss / hide / delete / deactivate author), groups, and an **audit log** of every staff action. Used by the web app's `/admin`.
+- **Moderator hide** is a flag (`Post.is_hidden`): the post stays visible to its author only; works for group posts; reversible.
+- **Automatic spam filter** (`apps/moderation/spam.py`): duplicate floods, link dumps, new-account link bursts → files a report with `reporter = null`.
+- **Blocking** (`apps/friends`): symmetric and silent; hides posts, comments, stories, profiles, search results, chat and notifications both ways.
+- **Privacy**: photos are re-encoded on upload (EXIF/GPS removed); private chat messages are not in the Django admin.
+- **Abuse limits**: writes 120/min per user, auth endpoints 30/min per IP (`WRITE_THROTTLE`, `AUTH_THROTTLE`), 100 MB total uploads per post.
+- **Account lifecycle**: password reset by emailed single-use link (always answers 204 - no account enumeration; revokes sessions),
+  `GET /users/me/export/` (JSON data download), `DELETE /users/me/` (password required; removes content and files; refuses to orphan a group).
+- Upgrade ideas and the code location for each are in [`../docs/ROADMAP.md`](../docs/ROADMAP.md).
+
+## Docker
+`../docker-compose.yml` starts PostgreSQL + this API (gunicorn) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
+CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and the tests against PostgreSQL 16.
 
 ## Admin panel (`/admin/`)
 Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
