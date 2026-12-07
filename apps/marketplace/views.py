@@ -1,3 +1,5 @@
+from decimal import Decimal, InvalidOperation
+
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -19,6 +21,20 @@ from .models import Listing
 from .serializers import ListingInputSerializer, ListingUpdateSerializer
 
 
+MAX_PRICE = Decimal('9999999999.99')  # Listing.price is max_digits=12, decimal_places=2
+
+
+def parse_price(name, raw):
+    """Strict price filter: finite, non-negative, within column range. float() would accept nan/inf/1e400."""
+    try:
+        value = Decimal(raw.strip())
+    except (InvalidOperation, ValueError):
+        raise serializers.ValidationError({name: ['Enter a number.']})
+    if not value.is_finite() or value < 0 or value > MAX_PRICE:
+        raise serializers.ValidationError({name: [f'Enter a price between 0 and {MAX_PRICE}.']})
+    return value
+
+
 def listing_posts(user):
     return visible_posts(user).filter(kind=Post.LISTING, listing__isnull=False)
 
@@ -36,10 +52,7 @@ class ListingListCreateView(APIView):
             qs = qs.filter(listing__condition=p['condition'])
         for key, lookup in (('min_price', 'listing__price__gte'), ('max_price', 'listing__price__lte')):
             if p.get(key):
-                try:
-                    qs = qs.filter(**{lookup: float(p[key])})
-                except ValueError:
-                    raise serializers.ValidationError({key: ['Enter a number.']})
+                qs = qs.filter(**{lookup: parse_price(key, p[key])})
         if p.get('mine') in ('1', 'true'):
             qs = qs.filter(author=request.user)
         if p.get('user'):
