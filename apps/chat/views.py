@@ -76,13 +76,15 @@ class ConversationListCreateView(APIView):
             raise serializers.ValidationError({'detail': 'You cannot message this person.'})
         key = '-'.join(map(str, sorted([request.user.pk, other.pk])))
         try:
+            # One transaction for the row AND its participants: a half-created conversation (no participants)
+            # would 404 for both users forever, because every retry sees `created=False`.
             with transaction.atomic():
                 conv, created = Conversation.objects.get_or_create(pair_key=key)
-        except IntegrityError:
+                if created:
+                    Participant.objects.bulk_create([Participant(conversation=conv, user=request.user),
+                                                     Participant(conversation=conv, user=other)])
+        except IntegrityError:  # lost the race to a concurrent request for the same pair
             conv, created = Conversation.objects.get(pair_key=key), False
-        if created:
-            Participant.objects.bulk_create([Participant(conversation=conv, user=request.user),
-                                             Participant(conversation=conv, user=other)])
         part = conversation_for(request.user, conv.pk)
         return Response(serialize_conversations([part], request.user)[0], status=201 if created else 200)
 
