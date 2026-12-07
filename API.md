@@ -93,7 +93,19 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 | `GET /marketplace/listings/{post_id}/` · `PATCH` (owner: title,price,category,condition,location,description,status) · `DELETE` | Post / 204 |
 | `GET /marketplace/options/` | `{categories:[...], conditions:[{value,label}]}` |
 Conditions: `new, like_new, good, fair`. Categories: Electronics, Vehicles, Property, Fashion, Home & Garden, Sports, Books, Toys, Other.
-"Message seller" = `POST /chat/conversations/ {user_id: post.author.id}`.
+"Message seller" = `POST /chat/conversations/ {user_id: post.author.id}`, then send the first message with `post_id` (see Chat) so the chat shows the listing.
+`min_price` / `max_price` must be finite numbers between 0 and 9999999999.99, otherwise `400` (never `500`).
+When a listing's `status` becomes `sold`, or its `price` drops while still `available`, everyone who **saved** it is notified (verbs `listing_sold`, `price_drop`); blocked users are skipped.
+
+## Seller reviews (trust between strangers)
+A review needs a **two-way conversation**: both people have written in their chat (see docs/adr/0004). One review per reviewer/seller; saving again edits it.
+| | |
+|---|---|
+| `GET /users/{username}/reviews/` (cursor, newest first) | `{next, results: Review[], summary:{average\|null, count, distribution:{"5":n,...,"1":n}}, my_review: Review\|null, can_review: bool}` |
+| `PUT /users/{username}/reviews/mine/` `{rating: 1-5, comment?: ≤1000, listing_id?: one of this seller's listings}` | 201 created / 200 edited `Review`; `403` if you have not exchanged messages, `400` for yourself / bad rating / foreign listing |
+| `DELETE /users/{username}/reviews/mine/` | 204 (404 if none) |
+**Review**: `{ id, reviewer: Mini, rating, comment, listing: {id,title}\|null, created_at, updated_at }`. Blocked pairs get `404` both ways.
+`GET /users/{username}/` also returns `rating: {average, count}` (`average` is `null` with no reviews).
 
 ## Groups
 **Group**: `{ id, name, description, privacy:"public"|"private", cover, member_count, created_at, created_by: Mini, my_status: null|"pending"|"member", my_role: null|"admin"|"moderator"|"member" }`
@@ -123,13 +135,13 @@ Create group posts with `POST /posts/` + `group`.
 | `GET /chat/conversations/` (page) | `{id, user:Mini (the other person), last_message:{id,content,sender_id,created_at}\|null, unread_count, updated_at}` |
 | `POST /chat/conversations/` `{user_id}` (get-or-create) | 200/201 conversation |
 | `GET /chat/conversations/{id}/` | conversation |
-| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display) · `POST` `{content}` | `{id,conversation,sender:Mini,content,created_at}` |
+| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display) · `POST` `{content, post_id?}` (`post_id` = a listing the sender can see, else `400`) | `{id,conversation,sender:Mini,content,about,created_at}`; `about` is `{id,title,price,currency,status,thumbnail}` or `null` (also `null` once the listing is deleted) |
 | `POST /chat/conversations/{id}/read/` | 204 |
 | `GET /chat/unread-count/` | `{count}` (conversations with unread messages) |
 
 ## Notifications
 **Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, read, created_at }`
-verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved`
+verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop`
 | | |
 |---|---|
 | `GET /notifications/` (cursor) | Notification[] |
@@ -176,6 +188,10 @@ Write requests (POST/PUT/PATCH/DELETE) are limited to 120/min per user (`WRITE_T
 ---
 
 # Safety & account lifecycle (added)
+
+## Health and tracing
+`GET /api/health/` (no auth, not throttled): `200 {"status":"ok","database":"up"}` or `503 {"status":"unavailable","database":"down"}`.
+Every response carries `X-Request-ID` (a safe inbound `X-Request-ID` of 8-64 chars `[A-Za-z0-9._-]` is reused, anything else is replaced); the same id is on every log line for that request.
 
 ## Blocking
 | | |

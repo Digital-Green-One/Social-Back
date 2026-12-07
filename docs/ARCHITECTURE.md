@@ -1,0 +1,73 @@
+# Architecture
+
+```
+Browser ──► Next.js 16 (web)  ──/api/*, /media/* proxy──►  Django REST API  ──► PostgreSQL (SQLite in dev)
+            App Router, React 19                           JWT auth, DRF            └─► media volume (uploads)
+            client-side data + token refresh               11 apps under apps/
+```
+
+The browser only ever talks to the Next.js origin. Next proxies `/api` and `/media` to Django (`next.config.mjs` rewrites), so
+there is no CORS to configure and uploaded files load from the same origin.
+
+## Backend (`social-api`) – one app per domain
+
+| App | Responsibility |
+|---|---|
+| `accounts` | users, profiles, JWT login (rotating, blacklisted refresh tokens), password reset, data export, account deletion, blocking endpoints |
+| `friends` | friend requests, friendships (one canonical row per pair), mutual friends, suggestions, **blocks** |
+| `posts` | posts, media, reactions, threaded comments, shares, saves, reports, **`visible_posts()`** |
+| `communities` | groups (public/private), roles, join requests |
+| `marketplace` | listings (a listing *is* a post, so reactions/comments/shares work unchanged) |
+| `stories` | 24-hour stories + seen state |
+| `chat` | 1:1 conversations, unread counts; a message can reference a listing |
+| `reviews` | seller ratings, allowed only after a two-way conversation |
+| `notifications` | per-user notifications |
+| `moderation` | staff-only admin API, audit log, automatic spam filter |
+| `core` | shared pagination, upload validation/sanitising, throttles, search, health + request-id/access-log middleware, management commands (`seed_demo`, `bench_scale`) |
+
+### Decisions worth knowing
+
+1. **One visibility function** (`apps/posts/selectors.py::visible_posts`). Every endpoint that returns or touches a post is built on it:
+   public / friends / only-me, private-group membership, moderator-hidden posts, and blocked users. Anything not visible is a `404`, so
+   privacy cannot be bypassed through a side door (comments, reactions, shares, saves, reports, search…). Tests target exactly these doors.
+2. **A listing is a post.** `Post.kind = 'listing'` plus a one-to-one `Listing`. The product discussion, reactions, sharing, saving,
+   notifications and moderation are therefore the same code as for ordinary posts.
+3. **Exact counts, constant queries.** Counts use correlated subqueries (joins multiply rows, and an aggregate join makes the database
+   aggregate every post before `LIMIT`: measured 230 ms vs 21 ms on `/explore`, see [ADR 0002](adr/0002-subqueries-not-join-aggregates.md)).
+   Tests assert list endpoints run the same number of queries for 2 items as for 10.
+4. **Cursor pagination** for feeds, comments, messages and notifications (stable while new items arrive); page numbers for admin tables.
+5. **Moderation without destruction.** Staff can *hide* (flag `is_hidden`, visible to the author only), dismiss, delete, or deactivate;
+   every action is written to an audit log that survives deleted content. The spam filter only *reports*; humans decide.
+6. **Privacy by default.** Photos are re-encoded on upload (EXIF/GPS stripped); private chat messages are not in the Django admin;
+   password-reset returns an identical response whether or not the email exists (response timing is not equalised); login runs a dummy hash check for unknown users (no timing oracle);
+   blocking is silent and symmetric.
+7. **Safe lifecycle.** Account deletion needs the password, removes content and files, and refuses to orphan a group; export gives the
+   user a JSON copy of their data.
+8. **Uploads are validated by content**, not just extension (Pillow for images, magic bytes for video), with per-file and per-request caps.
+
+## Frontend (`social-web`)
+
+- App Router, all data pages are client components (`useParams` / `useSearchParams` inside `<Suspense>`).
+- `src/lib/api.ts`: one `api()` helper – Bearer token, **one shared in-flight token refresh** on 401 then a single retry, DRF error
+  flattening, cursor URLs normalised so they work through the proxy.
+- `src/components`: PostCard (reactions, share, save, report, media grid), Comments (threaded), Composer, StoriesBar/Viewer, InfiniteList.
+- `src/app/(main)/admin`: staff-only area (guarded in the layout; non-staff never trigger an admin request).
+- Plain CSS with variables; light/dark via `prefers-color-scheme`; responsive down to phone width.
+
+## Testing
+
+- **87 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+  blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
+  export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids) and
+  **marketplace trust** (reviews, listing chat, saved-listing alerts). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
+- **Browser end-to-end** (`social-web/e2e/admin-and-safety.mjs`, drives headless Chrome over CDP with no extra dependencies):
+  37 checks covering login, blocking, the admin report queue, user (de)activation with immediate session kill, password reset
+  through the real UI, and account deletion. `social-web/e2e/marketplace-trust.mjs`: 19 checks for message-seller, the listing card in chat,
+  review gating and posting, and saved-listing alerts.
+- **CI**: GitHub Actions for both projects (API tests on PostgreSQL; web type-check + production build).
+
+## Deployment
+
+`docker-compose.yml` (parent folder) runs PostgreSQL + the API (gunicorn, WhiteNoise for admin assets) + the web app; the API container has a `HEALTHCHECK` on `/api/health/` and the web container waits for it. Production checklist: set
+`SECRET_KEY`, `DEBUG=false`, `HTTPS_ONLY=true` behind a TLS proxy, real `ALLOWED_HOSTS`/`FRONTEND_URL`, SMTP settings, and move media to
+object storage / nginx.

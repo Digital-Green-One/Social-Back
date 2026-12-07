@@ -1,0 +1,59 @@
+# Where to add features (and why each one matters)
+
+Each item names **the real-world problem it solves** and **exactly where in the code it goes**. Ordered roughly by value for effort.
+
+## Trust & safety
+| Feature | Problem it solves | Where |
+|---|---|---|
+| **Two-factor auth for staff** (TOTP) | A stolen moderator password = access to everyone's content | `apps/accounts` (add `django-otp` / `pyotp`, a `TOTPDevice` model, a second login step in `LoginView`); enforce for `is_staff` in `apps/moderation/views.py::StaffOnly` |
+| **Email verification** | Fake / throwaway signups, spam accounts | `apps/accounts`: `email_verified` field + signed token (copy the pattern of `PasswordResetRequestView`); show a banner in `social-web/src/app/(main)/layout.tsx`; require it before posting links |
+| **Report comments, users and messages** | Harassment happens in comments and DMs, not only posts | Generalise `apps/posts/models.py::Report` with a `GenericForeignKey` (or add nullable `comment`/`user` FKs); extend `apps/moderation` serializers and the reports page |
+| **Strikes, appeals, temporary suspensions** | Permanent bans are blunt; moderators need graduated responses | `apps/moderation`: `Strike` and `Appeal` models, `suspended_until` on `User`, checked in `accounts` login and `JWTAuthentication` |
+| **Image moderation** | Illegal / explicit uploads | Hook after `sanitize_image` in `apps/core/uploads.py` → call a moderation API, auto-hide via `Post.is_hidden` and file a system `Report` (see `apps/moderation/spam.py::check_post`) |
+| **Shadow-ban / slow mode for new accounts** | Raid and spam waves | `apps/core/throttles.py`: scope rates by account age |
+| **Message requests** | Unsolicited DMs from strangers | `apps/chat`: `Conversation.accepted`; strangers' first message lands in a "requests" tab |
+
+## Marketplace (the problem-solving centre of the app)
+| Feature | Problem it solves | Where |
+|---|---|---|
+| ~~Seller reviews and ratings~~ **built** (`apps/reviews`, [ADR 0004](adr/0004-verified-interaction-reviews.md)) | Scams and no way to judge a stranger | **Next:** "mark sold to <buyer>" confirmed by the buyer in `ListingDetailView.patch`, then require that instead of a chat (closes the sock-puppet gap) |
+| **Make an offer / negotiation thread** | Haggling is clumsy in plain comments | `apps/marketplace`: `Offer` model + accept/decline; notify via `apps/notifications/services.notify` (add verbs in `Notification.VERBS`) |
+| ~~Alerts for saved *listings* (sold / price drop)~~ **built**. **Saved searches + alerts** | Buyers miss new items | `SavedSearch(user, filters)` + a Celery job after listing creation to notify matches |
+| **Local-first search (geo)** | "Near me" matters for physical goods | Add `latitude/longitude` to `Listing`, PostGIS `DWithin` in `ListingListCreateView` |
+| **Payments / escrow** | Payment disputes | New `apps/payments` (Stripe Connect); keep listing status transitions in one service |
+
+## Community
+| Feature | Where |
+|---|---|
+| **Events with RSVP in groups** (neighbourhood meet-ups) | `apps/communities`: `Event`, `RSVP`; `/groups/[id]` tab |
+| **Pinned posts and group rules** | `Post.is_pinned` + `Group.rules`; ordering in `group_posts` |
+| **Polls** | `Poll`/`PollOption`/`Vote` linked to `Post` |
+| **Hashtags and trending** | `Hashtag` M2M on `Post`, parsed in `PostViewSet.create`; trending query in `apps/core/views.py` |
+
+## Platform quality
+| Feature | Where |
+|---|---|
+| **Real-time chat and notifications** (replace polling) | Django Channels + Redis; consumer in `apps/chat`; swap the 5 s poll in `social-web/src/app/(main)/messages/[id]/page.tsx` for a WebSocket |
+| **Background jobs** (Celery/RQ): thumbnails, video transcoding, spam scoring, `cleanup_stories` on a schedule | new `apps/core/tasks.py`; call from `save_media` / `check_post` |
+| **Object storage + CDN** (S3, signed URLs) | `django-storages`; set `STORAGES` in `config/settings.py`; `apps/core/uploads.py::UploadTo` already randomises names |
+| **Full-text search** (measured: 109 ms at 30k posts, sequential scan; see [PERFORMANCE](PERFORMANCE.md)) | PostgreSQL `pg_trgm` GIN / `SearchVector` in `apps/core/views.py::SearchView`, `icontains` kept as the SQLite fallback |
+| **Feed ranking** (engagement + recency instead of pure recency) | `apps/posts/selectors.py::feed_posts`; keep the cursor stable by ranking in a materialised score column |
+| **OpenAPI docs** (`drf-spectacular`) and a typed client for the frontend | `config/urls.py`, generate types into `social-web/src/lib` |
+| ~~Health check, request IDs, access log~~ **built** (`apps/core/observability.py`). **Next:** Sentry, metrics (Prometheus), slow-query log | `config/settings.py` LOGGING |
+| **Tokens in httpOnly cookies** (BFF) | Next route handlers set cookies; remove `localStorage` from `src/lib/api.ts` |
+| **Internationalisation + accessibility audit** | `next-intl`; run axe in the e2e script |
+| **PWA / mobile app** | Same API; React Native can reuse `docs`/API contract |
+
+## Not yet built from the requirements analysis
+- Admin-panel screens for reviews in the Next.js admin (today: Django admin `/admin/reviews/review/`; the staff API has no review endpoints and review deletions are not in the audit log).
+- Review report/appeal flow: a seller cannot dispute an unfair review except by reporting the reviewer.
+- Idempotency keys for chat sends (a flaky mobile network can double-send a message).
+
+## Known limitations (honest list)
+- Throttle counters live in per-process memory; use a shared cache (Redis) with several workers.
+- `friend_ids()` loads friend IDs into Python – fine for thousands of friends, move to SQL joins/denormalised tables beyond that.
+- Chat is polling, text-only; there is no typing indicator or attachments.
+- Media is served by Django in the compose setup – put nginx / object storage in front for real traffic.
+- SQLite is the dev default; the CI and compose files run on PostgreSQL.
+- Deleting an account also deletes the messages it *sent* (the other person loses them).
+- Demo seed accounts all use `password123` – development data only.

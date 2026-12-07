@@ -19,14 +19,15 @@ cp .env.example .env            # optional; sensible dev defaults without it
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 62 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 87 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
 ```
 config/        settings, root urls, wsgi/asgi
 apps/          all Django apps live here (referenced as apps.<name>)
-  core/ accounts/ friends/ posts/ communities/ marketplace/ stories/ chat/ notifications/
+  core/ accounts/ friends/ posts/ communities/ marketplace/ stories/ chat/ notifications/ moderation/ reviews/
+docs/          requirements analysis, architecture, ADRs, performance, roadmap
 tests/         API test suite
 manage.py
 ```
@@ -55,7 +56,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Serve `MEDIA_ROOT` from nginx or object storage (Django only serves media when `DEBUG=true`); consider re-encoding uploads / virus scanning.
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
-- Not included: email verification / password reset, blocking users, real-time sockets, full-text search engine, video transcoding.
+- Not included: email verification, real-time sockets, full-text search engine, video transcoding, payments.
 
 ## Safety, moderation and account lifecycle
 - **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,
@@ -67,11 +68,30 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - **Abuse limits**: writes 120/min per user, auth endpoints 30/min per IP (`WRITE_THROTTLE`, `AUTH_THROTTLE`), 100 MB total uploads per post.
 - **Account lifecycle**: password reset by emailed single-use link (always answers 204 - no account enumeration; revokes sessions),
   `GET /users/me/export/` (JSON data download), `DELETE /users/me/` (password required; removes content and files; refuses to orphan a group).
-- Upgrade ideas and the code location for each are in [`../docs/ROADMAP.md`](../docs/ROADMAP.md).
+- **Trust between strangers**: seller reviews gated on a real two-way conversation, listing-aware chat ("Is this still available?" shows the item),
+  and alerts to people who saved a listing when it sells or drops in price. Reasoning: [ADR 0004](docs/adr/0004-verified-interaction-reviews.md).
+- **Operability**: `GET /api/health/` (database readiness, wired into the Docker `HEALTHCHECK`), a request id on every response and log line, one structured access-log line per request.
+- Upgrade ideas and the code location for each are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Docker
-`../docker-compose.yml` starts PostgreSQL + this API (gunicorn) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
+`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + this API (gunicorn) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
 CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and the tests against PostgreSQL 16.
+
+## Engineering notes (read these first)
+| | |
+|---|---|
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Problem, stakeholders, functional and non-functional requirements with IDs, risks and abuse cases, assumptions, traceability to code and tests |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the pieces fit |
+| [docs/adr/](docs/adr) | Five decision records (one visibility function, subqueries over join aggregates, canonical friendships, verified-interaction reviews, listing-is-a-post) |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Measured at 30k posts on PostgreSQL: a profiled bug that made explore 11x faster, and what is still slow |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Where to add features and the real-world problem each solves |
+
+```bash
+DB_ENGINE=postgres DB_NAME=hubbly_bench python manage.py migrate && DB_ENGINE=postgres DB_NAME=hubbly_bench python manage.py bench_scale
+```
+`bench_scale` refuses any database whose name does not contain `bench` or `scratch`.
+
+![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
 
 ## Admin panel (`/admin/`)
 Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
