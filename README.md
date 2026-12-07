@@ -19,7 +19,7 @@ cp .env.example .env            # optional; sensible dev defaults without it
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 87 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 89 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout

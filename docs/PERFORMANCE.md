@@ -3,7 +3,7 @@
 ## Method
 `python manage.py bench_scale` bulk-loads synthetic data into a **scratch** database (the command refuses any database whose
 name does not contain `bench` or `scratch`), then calls each hot endpoint 30 times through DRF's test client as an
-authenticated user with 600 friends, and records p50, p95 and the number of SQL queries.
+authenticated user with about 500 friends (600 random picks from 2,000 users, so some repeat), and records p50, p95 and the number of SQL queries.
 
 Data: 2,000 users, 30,000 posts (a third friends-only, 3,000 of them listings), 39,000 comments, 60,000 reactions.
 
@@ -34,7 +34,7 @@ reaction counts were a `LEFT JOIN` + `GROUP BY`, so the database aggregated **ev
 | notifications | 1.4 ms | 1.3 ms | 1.5 | 1.5 | 1 |
 
 Feed does not improve because it was already narrowed to the viewer's friends before aggregation; the difference there is noise.
-The 1,069 ms search p95 "before" is a single slow run in a cold cache; read the p50.
+The 1,069 ms search p95 "before" is one outlier among 30 runs (cause not investigated); read the p50, which is the stable figure.
 
 ### SQLite (same data shape, 3,000 listings)
 

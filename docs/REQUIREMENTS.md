@@ -46,7 +46,7 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | T-02 | A buyer can rate a seller 1-5 with a comment, once per seller (later edits replace it) | M | `apps/reviews`; `ReviewTests` |
 | T-03 | **Only someone who has actually exchanged messages with the seller may review**; strangers, one-sided chats and self-reviews are refused | M | `apps/reviews/services.py::has_dealt_with`; [ADR 0004](adr/0004-verified-interaction-reviews.md) |
 | T-04 | A seller's average and count appear on their profile; distribution on their review page | S | `ProfileView`, `SellerReviewsView` |
-| T-05 | People who saved a listing are told when it **sells** or its **price drops**, once, and never when blocked | S | `notify_many`; `SavedListingAlertTests` |
+| T-05 | People who saved a listing are told when it **sells** or its **price drops**; repeat alerts wait until the previous one is read, and blocked users are never told | S | `notify_many`; `SavedListingAlertTests` |
 
 ### Safety and moderation
 | ID | Requirement | P | Evidence |
@@ -78,7 +78,7 @@ Numbers are **measured**, on PostgreSQL 16 with 30,000 posts, 39,000 comments, 6
 | N-04 | Abuse is bounded | writes 120/min/user, auth 30/min/IP, 100 MB upload/post | | `apps/core/throttles.py` |
 | N-05 | Bad input never causes a 500 | | price filter used to 500 on `nan`/`inf`/`1e400` (fixed, tested) | `PriceFilterTests` |
 | N-06 | Failures leave no half-written state | | chat creation was non-atomic (fixed, tested) | `ChatCreationAtomicityTests` |
-| N-07 | Operable: a probe says if it is ready; every request is traceable | `/api/health/` 200/503; request id on every response and log line | | `apps/core/observability.py`; `ObservabilityTests`; Docker `HEALTHCHECK` |
+| N-07 | Operable: a probe says if it is ready; every request is traceable | `/api/health/` 200/503; request id on every response and log line | Verified in a real `docker compose` run: API reports healthy, web starts only after it, also with `HTTPS_ONLY=true` | `apps/core/observability.py`; `ObservabilityTests`; Docker `HEALTHCHECK` |
 | N-08 | Portable | same behaviour on SQLite (dev) and PostgreSQL (prod) | full suite green on both | CI runs on PostgreSQL |
 | N-09 | Safe to ship | `check --deploy` clean apart from deliberate opt-ins | HSTS subdomains/preload left to the operator | `.github/workflows/ci.yml` |
 
