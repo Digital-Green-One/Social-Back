@@ -17,6 +17,20 @@ cp .env.example .env            # optional; sensible dev defaults without it
 .venv/bin/python manage.py runserver 8000    # http://localhost:8000/api/
 ```
 
+### Demo accounts
+`seed_demo` creates these users. They are **for local development only** (the password is public, so never run `seed_demo` on a real deployment).
+
+| Username | Password | Role |
+|---|---|---|
+| `alice` | `password123` | Regular user |
+| `bob` | `password123` | Regular user |
+| `carla` | `password123` | Regular user |
+| `dev` | `password123` | Regular user |
+| `eva` | `password123` | Regular user |
+| `moderator` | `password123` | Staff: can open the **Admin** panel in the web app |
+
+Log in at the web app (`http://localhost:3100` or wherever you run it) or with `POST /api/auth/login/`. Superusers for Django's `/admin/` are created separately with `createsuperuser`.
+
 ## Tests
 ```bash
 .venv/bin/python manage.py test      # 89 tests (SQLite by default; CI runs them on PostgreSQL)
