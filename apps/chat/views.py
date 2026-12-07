@@ -1,3 +1,9 @@
+import base64
+import hashlib
+import hmac
+import time
+
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Count, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce
@@ -142,3 +148,18 @@ class MarkReadView(APIView):
 class UnreadCountView(APIView):
     def get(self, request):
         return Response({'count': my_participations(request.user).filter(unread__gt=0).count()})
+
+
+class IceServersView(APIView):
+    """STUN/TURN servers for a WebRTC call. TURN credentials are minted per request and expire (coturn's REST API:
+    username `<expiry-unix-seconds>:<user id>`, password `base64(HMAC-SHA1(shared secret, username))`), so a leaked
+    credential is useless after an hour and the shared secret never reaches the browser."""
+
+    def get(self, request):
+        servers = [{'urls': list(settings.STUN_URLS)}] if settings.STUN_URLS else []
+        if settings.TURN_URLS and settings.TURN_SECRET:
+            username = f'{int(time.time()) + settings.TURN_TTL}:{request.user.pk}'
+            digest = hmac.new(settings.TURN_SECRET.encode(), username.encode(), hashlib.sha1).digest()
+            servers.append({'urls': list(settings.TURN_URLS), 'username': username,
+                            'credential': base64.b64encode(digest).decode()})
+        return Response({'ice_servers': servers, 'ttl': settings.TURN_TTL})

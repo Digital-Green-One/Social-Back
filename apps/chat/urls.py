@@ -8,4 +8,5 @@ urlpatterns = [
     path('conversations/<int:pk>/messages/', views.MessageListCreateView.as_view()),
     path('conversations/<int:pk>/read/', views.MarkReadView.as_view()),
     path('unread-count/', views.UnreadCountView.as_view()),
+    path('ice-servers/', views.IceServersView.as_view()),
 ]

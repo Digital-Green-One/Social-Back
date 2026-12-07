@@ -183,6 +183,15 @@ EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'false').lower() == 'true'
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Hubbly <no-reply@hubbly.local>')
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
+
+# Audio/video calls (WebRTC). STUN lets two browsers discover their public addresses; a TURN relay is the fallback when
+# a direct connection is impossible (symmetric NAT, strict firewalls: roughly one call in five). The default STUN is a
+# public server (it sees the callers' IP addresses): run your own coturn for production, which also serves STUN.
+# TURN uses coturn's time-limited REST credentials: `use-auth-secret` + `static-auth-secret=$TURN_SECRET`.
+STUN_URLS = env_list('STUN_URLS', 'stun:stun.l.google.com:19302')
+TURN_URLS = env_list('TURN_URLS', '')          # e.g. turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
+TURN_SECRET = os.environ.get('TURN_SECRET', '')
+TURN_TTL = int(os.environ.get('TURN_TTL', '3600'))   # seconds a credential stays valid
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
 
 # Logging: one line per record, request id on every line (see apps/core/observability.py).
