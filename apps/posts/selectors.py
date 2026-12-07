@@ -41,9 +41,14 @@ def annotate_posts(qs, user):
         is_saved=Exists(SavedPost.objects.filter(post=OuterRef('pk'), user=user)),
         my_reaction_type=Subquery(Reaction.objects.filter(post=OuterRef('pk'), user=user).values('type')[:1]),
     )
-    # Per-type counts: one join to reactions only, so these are exact.
+    # Per-type counts as correlated subqueries, NOT a join + GROUP BY: an aggregate join forces the database
+    # to aggregate and sort every visible post before LIMIT applies (O(all posts) per page; ~250 ms at 30k
+    # posts on /explore). Subqueries are only evaluated for the rows of the page actually returned.
     return qs.annotate(**{
-        f'rc_{t}': Count('reactions', filter=Q(reactions__type=t)) for t in REACTION_TYPES
+        f'rc_{t}': Coalesce(Subquery(
+            Reaction.objects.filter(post=OuterRef('pk'), type=t).order_by().values('post').annotate(c=Count('pk')).values('c')
+        ), Value(0))
+        for t in REACTION_TYPES
     })
 
 
