@@ -129,7 +129,7 @@ Create group posts with `POST /posts/` + `group`.
 | `POST /stories/` multipart `{media (image/video), caption?}` | 201 story |
 | `DELETE /stories/{id}/` (owner) · `POST /stories/{id}/view/` | 204 |
 
-## Chat (REST + polling)
+## Chat (REST + live push)
 | | |
 |---|---|
 | `GET /chat/conversations/` (page) | `{id, user:Mini (the other person), last_message:{id,content,sender_id,created_at}\|null, unread_count, updated_at}` |
@@ -213,3 +213,16 @@ Effects (both directions): neither can see the other's posts, comments, stories,
 |---|---|
 | `GET /users/me/export/` | JSON file download (`Content-Disposition: attachment`) with profile, posts, comments, friends, groups, listings, messages you sent. |
 | `DELETE /users/me/` `{password}` | 204: permanently deletes your account, posts, comments, stories, messages and uploaded files. 400 `{password:[...]}` if wrong. Superusers can't self-delete (400). |
+
+### Live push (WebSocket)
+`ws(s)://<host>/ws/`. The first frame must be `{"type":"auth","token":"<access jwt>"}` within 5 s; the server answers `{"type":"ready"}`
+or closes with code `4401` (bad/expired token, inactive user). Then it pushes (receive-only; sending stays REST):
+
+| Frame | Meaning |
+|---|---|
+| `{"type":"message","conversation_id":N,"message":Message}` | new message in one of my conversations (also echoed to the sender's other tabs) |
+| `{"type":"read","conversation_id":N}` | I read a conversation in another tab: refresh badges |
+| `{"type":"notification"}` | something new in my notifications: refetch the count/list |
+| `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
+
+Origin must be an allowed host. Delivery is best effort: clients keep a fallback poll of `GET …/messages/?after=<id>`.

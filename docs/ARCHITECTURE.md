@@ -56,7 +56,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Testing
 
-- **90 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+- **99 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
   blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
   export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids) and
   **marketplace trust** (reviews, listing chat, saved-listing alerts). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
@@ -68,6 +68,6 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Deployment
 
-`docker-compose.yml` (parent folder) runs PostgreSQL + the API (gunicorn, WhiteNoise for admin assets) + the web app; the API container has a `HEALTHCHECK` on `/api/health/` and the web container waits for it. Production checklist: set
+`docker-compose.yml` (parent folder) runs PostgreSQL + Redis + the API (daphne: HTTP and WebSockets, WhiteNoise for admin assets) + the web app; the API container has a `HEALTHCHECK` on `/api/health/` and the web container waits for it. Production checklist: set
 `SECRET_KEY`, `DEBUG=false`, `HTTPS_ONLY=true` behind a TLS proxy, real `ALLOWED_HOSTS`/`FRONTEND_URL`, SMTP settings, and move media to
 object storage / nginx.

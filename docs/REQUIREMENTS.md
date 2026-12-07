@@ -97,7 +97,7 @@ Numbers are **measured**, on PostgreSQL 16 with 30,000 posts, 39,000 comments, 6
 
 ## 6. Out of scope (on purpose)
 
-Payments and escrow, real-time sockets, video transcoding, a recommendation algorithm, native mobile apps.
+Payments and escrow, typing indicators/presence, video transcoding, a recommendation algorithm, native mobile apps.
 Each has a place in the [ROADMAP](ROADMAP.md); none is needed to prove the core problem is solved.
 
 ## 7. Assumptions I made (change these if they are wrong)

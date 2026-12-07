@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 90 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 99 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -59,18 +59,18 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
   limits: images 10 MB, videos 50 MB, ≤10 files per post. Files are deleted from storage when their post/story is deleted.
 - **Pagination**: cursor-based for feeds/comments/messages/notifications (stable while new items arrive), page-number elsewhere.
   Media URLs in responses are relative (`/media/...`) so they work behind the Next.js proxy.
-- **Chat/notifications** are plain REST + client polling (no websockets/Channels/Redis required).
+- **Chat/notifications** are pushed over a WebSocket (`/ws/`, Django Channels; see [ADR 0006](docs/adr/0006-websockets-with-channels.md)). Sending is still REST. If the socket is down the client falls back to polling. Redis is only needed with more than one process (`REDIS_URL`).
 
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`.
 
 ## Production checklist
-- `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run behind gunicorn/uvicorn.
+- `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
 - Serve `MEDIA_ROOT` from nginx or object storage (Django only serves media when `DEBUG=true`); consider re-encoding uploads / virus scanning.
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
-- Not included: email verification, real-time sockets, full-text search engine, video transcoding, payments.
+- Not included: email verification, full-text search engine, video transcoding, payments.
 
 ## Safety, moderation and account lifecycle
 - **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,
@@ -88,7 +88,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Upgrade ideas and the code location for each are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Docker
-`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + this API (gunicorn) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
+`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + Redis + this API (daphne, HTTP and WebSockets) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
 CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and the tests against PostgreSQL 16.
 
 ## Engineering notes (read these first)
