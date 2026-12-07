@@ -8,12 +8,15 @@ from apps.accounts.urls import auth_urlpatterns
 from apps.core.observability import health
 from apps.core.views import SearchView
 from apps.posts.urls import comment_urlpatterns
+from apps.reviews.views import MyReviewView, SellerReviewsView
 
 urlpatterns = [
     path('api/health/', health),
     path('admin/', admin.site.urls),
     path('api/auth/', include(auth_urlpatterns)),
     path('api/auth/refresh/', TokenRefreshView.as_view()),
+    path('api/users/<str:username>/reviews/', SellerReviewsView.as_view()),
+    path('api/users/<str:username>/reviews/mine/', MyReviewView.as_view()),
     path('api/users/', include('apps.accounts.urls')),
     path('api/friends/', include('apps.friends.urls')),
     path('api/', include('apps.posts.urls')),

@@ -5,7 +5,7 @@ from apps.friends.models import Block
 from .models import Notification
 
 # Verbs where repeating the same event should not spam the recipient.
-DEDUPE = {'reaction', 'friend_request', 'friend_accept', 'group_join_request', 'group_approved'}
+DEDUPE = {'reaction', 'friend_request', 'friend_accept', 'group_join_request', 'group_approved', 'review', 'listing_sold'}
 
 
 def notify(recipient, actor, verb, post=None, comment=None, group=None):
@@ -18,3 +18,4 @@ def notify(recipient, actor, verb, post=None, comment=None, group=None):
     ).exists():
         return None
     return Notification.objects.create(recipient=recipient, actor=actor, verb=verb, post=post, comment=comment, group=group)
+

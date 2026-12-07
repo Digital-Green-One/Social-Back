@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     'apps.chat',
     'apps.notifications',
     'apps.moderation',
+    'apps.reviews',
 ]
 
 MIDDLEWARE = [

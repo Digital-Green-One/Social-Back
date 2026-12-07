@@ -149,6 +149,9 @@ class ProfileView(APIView):
             raise Http404
         data = ProfileSerializer(user).data
         data['friends_count'] = Friendship.objects.filter(Q(user1=user) | Q(user2=user)).count()
+        from apps.reviews.services import rating_summary
+        summary = rating_summary(user)
+        data['rating'] = {'average': summary['average'], 'count': summary['count']}
         if user.pk == me.pk:
             data.update(friendship_status='self', mutual_friends_count=0, friend_request_id=None)
         else:

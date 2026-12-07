@@ -12,6 +12,9 @@ class Notification(models.Model):
         'friend_accept': 'accepted your friend request',
         'group_join_request': 'asked to join your group',
         'group_approved': 'approved your request to join the group',
+        'review': 'left you a review',
+        'listing_sold': 'sold a listing you saved',
+        'price_drop': 'lowered the price of a listing you saved',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
