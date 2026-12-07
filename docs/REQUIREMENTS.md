@@ -48,6 +48,16 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | T-04 | A seller's average and count appear on their profile; distribution on their review page | S | `ProfileView`, `SellerReviewsView` |
 | T-05 | People who saved a listing are told when it **sells** or its **price drops**; repeat alerts wait until the previous one is read, and blocked users are never told | S | `notify_many`; `SavedListingAlertTests` |
 
+### Live communication
+| ID | Requirement | P | Evidence |
+|---|---|---|---|
+| L-01 | A chat message reaches the other person in well under a second, on any page, with the unread badge updated; if live delivery is unavailable the app still delivers (polling) | M | WebSocket push, [ADR 0006](adr/0006-websockets-with-channels.md); `tests/test_live.py`; browser test reads the socket frames (30-80 ms) and proves the fallback |
+| L-02 | The other person sees "typing…"; it can never reach a stranger or a blocked user and cannot be used to flood | S | `TypingIndicatorTests`; browser test (shows, clears, expires) |
+| L-03 | Two people in a conversation can have an **audio or video call**, from the chat, answered on any page, on any of their tabs | M | [ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md); `tests/test_calls.py` (16); `e2e/calls.mjs` with two real browsers and live media |
+| L-04 | Calls respect privacy: only 1:1 conversation members, never through a block; a stranger cannot ring, join, hijack or inject into a call | M | `call_peer`, per-socket call state; forged-id and block tests |
+| L-05 | Real-life call situations behave: busy, both calling at once, caller cancels, no answer (leaves a missed-call note), declined, answered on another tab, camera/microphone blocked, connection lost | M | state machine in `social-web/src/lib/calls.tsx`; each case is a browser test |
+| L-06 | Calls connect for most networks (STUN) and, with a TURN relay, for the rest; TURN credentials expire and the secret never reaches the browser | S | `IceServersTests`. **TURN relay itself is not tested end-to-end** (see ADR 0007) |
+
 ### Safety and moderation
 | ID | Requirement | P | Evidence |
 |---|---|---|---|
@@ -97,7 +107,7 @@ Numbers are **measured**, on PostgreSQL 16 with 30,000 posts, 39,000 comments, 6
 
 ## 6. Out of scope (on purpose)
 
-Payments and escrow, online presence, video transcoding, a recommendation algorithm, native mobile apps.
+Payments and escrow, group calls and screen sharing, online presence, video transcoding, a recommendation algorithm, native mobile apps.
 Each has a place in the [ROADMAP](ROADMAP.md); none is needed to prove the core problem is solved.
 
 ## 7. Assumptions I made (change these if they are wrong)
