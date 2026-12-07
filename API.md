@@ -135,7 +135,7 @@ Create group posts with `POST /posts/` + `group`.
 | `GET /chat/conversations/` (page) | `{id, user:Mini (the other person), last_message:{id,content,sender_id,created_at}\|null, unread_count, updated_at}` |
 | `POST /chat/conversations/` `{user_id}` (get-or-create) | 200/201 conversation |
 | `GET /chat/conversations/{id}/` | conversation |
-| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display) · `POST` `{content, post_id?}` (`post_id` = a listing the sender can see, else `400`) | `{id,conversation,sender:Mini,content,about,created_at}`; `about` is `{id,title,price,currency,status,thumbnail}` or `null` (also `null` once the listing is deleted) |
+| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display; `?after=<id>` returns only messages newer than that id, used by the live poll) · `POST` `{content, post_id?}` (`post_id` = a listing the sender can see, else `400`) | `{id,conversation,sender:Mini,content,about,created_at}`; `about` is `{id,title,price,currency,status,thumbnail}` or `null` (also `null` once the listing is deleted) |
 | `POST /chat/conversations/{id}/read/` | 204 |
 | `GET /chat/unread-count/` | `{count}` (conversations with unread messages) |
 

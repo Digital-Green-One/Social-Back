@@ -99,6 +99,9 @@ class MessageListCreateView(APIView):
         conversation_for(request.user, pk)
         qs = (Message.objects.filter(conversation_id=pk).select_related('sender', 'about_post__listing')
               .prefetch_related('about_post__media'))
+        after = request.query_params.get('after', '')
+        if after.isdigit():  # incremental fetch for live updates: only what is newer than the client's newest id
+            qs = qs.filter(id__gt=int(after))
         return paginate(self, request, qs, NewestFirstCursor, MessageSerializer)
 
     def post(self, request, pk):

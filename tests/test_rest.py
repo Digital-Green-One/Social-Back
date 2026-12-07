@@ -126,6 +126,16 @@ class ChatTests(Base):
         self.cb.post(f'/api/chat/conversations/{cid}/messages/', {'content': 'reply'}, format='json')
         self.assertEqual(self.ca.get(f'/api/chat/conversations/{cid}/').data['unread_count'], 1)
 
+    def test_after_param_returns_only_newer_messages(self):
+        cid = self.ca.post('/api/chat/conversations/', {'user_id': self.b.pk}, format='json').data['id']
+        ids = [self.ca.post(f'/api/chat/conversations/{cid}/messages/', {'content': t}, format='json').data['id']
+               for t in ('one', 'two', 'three')]
+        url = f'/api/chat/conversations/{cid}/messages/'
+        self.assertEqual([m['content'] for m in self.cb.get(f'{url}?after={ids[0]}').data['results']], ['three', 'two'])
+        self.assertEqual(self.cb.get(f'{url}?after={ids[-1]}').data['results'], [])
+        self.assertEqual(len(self.cb.get(f'{url}?after=junk').data['results']), 3)  # ignored, not an error
+        self.assertEqual(self.cc.get(f'{url}?after=0').status_code, 404)  # still participants-only
+
     def test_non_participants_are_locked_out(self):
         cid = self.ca.post('/api/chat/conversations/', {'user_id': self.b.pk}, format='json').data['id']
         self.ca.post(f'/api/chat/conversations/{cid}/messages/', {'content': 'private'}, format='json')
