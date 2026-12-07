@@ -226,4 +226,24 @@ or closes with code `4401` (bad/expired token, inactive user). Then it pushes (r
 | `{"type":"typing","conversation_id":N,"user_id":M,"typing":true}` | the other participant is typing or stopped (never sent to the typist). Client → server: `{"type":"typing","conversation_id":N,"typing":bool}`; ignored unless you are in the conversation and not blocked; at most 1 per second per socket |
 | `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
 
+| `call.incoming` / `call.ringing` / `call.accepted` / `call.signal` / `call.ended` | audio/video call signalling, see below |
+
 Origin must be an allowed host. Delivery is best effort: clients keep a fallback poll of `GET …/messages/?after=<id>`.
+
+### Audio/video calls (WebRTC, 1:1)
+Media is peer to peer; the socket carries only the introduction and the offer/answer/ICE messages. Client to server:
+
+| Frame | Meaning |
+|---|---|
+| `{"type":"call.invite","conversation_id":N,"media":"audio"\|"video"}` | ring the other person of a 1:1 conversation (not through a block; one invite per 3 s) |
+| `{"type":"call.accept","call_id":"..."}` / `{"type":"call.reject","call_id":"...","reason":"declined"\|"busy"}` | answer or refuse a call this socket was told about |
+| `{"type":"call.signal","call_id":"...","data":{"kind":"offer"\|"answer","sdp":"..."}}` or `{"kind":"candidate","candidate","sdpMid","sdpMLineIndex"}` | WebRTC negotiation, relayed only to the linked peer tab; SDP at most 64 KB, fields whitelisted |
+| `{"type":"call.end","call_id":"..."}` | hang up, or cancel while still ringing |
+
+Server to client: `call.ringing {call_id, conversation_id, media}` (to the caller), `call.incoming {call_id, conversation_id, media, caller}` (to **every** tab of the callee),
+`call.accepted {call_id}` (caller: send the offer), `call.signal {call_id, data}`, and `call.ended {call_id, reason}` with reason one of
+`declined, busy, cancelled, hangup, answered_elsewhere, handled_elsewhere, unavailable` (`call_id` is `null` when the invite itself was refused).
+A socket closing cancels a call that is still ringing but not a connected one.
+
+`GET /chat/ice-servers/` → `{ice_servers: [{urls:[stun...]}, {urls:[turn...], username, credential}], ttl}`. TURN is present only when `TURN_URLS` and
+`TURN_SECRET` are set; the credential is `base64(HMAC-SHA1(secret, "<expiry>:<user id>"))` and expires after `TURN_TTL` seconds.

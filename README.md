@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 103 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 119 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -59,11 +59,13 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
   limits: images 10 MB, videos 50 MB, ≤10 files per post. Files are deleted from storage when their post/story is deleted.
 - **Pagination**: cursor-based for feeds/comments/messages/notifications (stable while new items arrive), page-number elsewhere.
   Media URLs in responses are relative (`/media/...`) so they work behind the Next.js proxy.
+- **Calls**: 1:1 audio/video over WebRTC, signalled on the same socket ([ADR 0007](docs/adr/0007-webrtc-calls-signalled-over-the-socket.md)). Needs HTTPS (or localhost) for the camera/microphone. Config: `STUN_URLS` (default: a public STUN server), `TURN_URLS` + `TURN_SECRET` (+ `TURN_TTL`) for a relay; `docker-compose.turn.yml` runs coturn.
 - **Chat/notifications** are pushed over a WebSocket (`/ws/`, Django Channels; see [ADR 0006](docs/adr/0006-websockets-with-channels.md)). Sending is still REST. If the socket is down the client falls back to polling. Redis is only needed with more than one process (`REDIS_URL`).
 
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
-`DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`.
+`DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
+`REDIS_URL` (shared live-push layer when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls).
 
 ## Production checklist
 - `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
@@ -105,7 +107,7 @@ DB_ENGINE=postgres DB_NAME=hubbly_bench python manage.py migrate && DB_ENGINE=po
 ```
 `bench_scale` refuses any database whose name does not contain `bench` or `scratch`.
 
-![Typing indicator](docs/screenshots/chat-typing.png) ![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
+![Video call](docs/screenshots/call-video.png) ![Audio call](docs/screenshots/call-audio.png) ![Typing indicator](docs/screenshots/chat-typing.png) ![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
 
 ## Admin panel (`/admin/`)
 Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
