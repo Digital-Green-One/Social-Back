@@ -192,6 +192,10 @@ STUN_URLS = env_list('STUN_URLS', 'stun:stun.l.google.com:19302')
 TURN_URLS = env_list('TURN_URLS', '')          # e.g. turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
 TURN_SECRET = os.environ.get('TURN_SECRET', '')
 TURN_TTL = int(os.environ.get('TURN_TTL', '3600'))   # seconds a credential stays valid
+# Group calls are a peer-to-peer mesh: everyone encodes and uploads one stream per other person, so cost grows with n^2.
+# Six is a sensible ceiling for ordinary laptops and home uplinks; beyond that you need an SFU (see docs/adr/0008).
+GROUP_CALL_MAX = int(os.environ.get('GROUP_CALL_MAX', '6'))
+GROUP_CALL_STALE_SECONDS = 120      # a room member whose socket stopped pinging this long ago is treated as gone
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
 
 # Logging: one line per record, request id on every line (see apps/core/observability.py).
