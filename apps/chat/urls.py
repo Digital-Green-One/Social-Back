@@ -9,4 +9,5 @@ urlpatterns = [
     path('conversations/<int:pk>/read/', views.MarkReadView.as_view()),
     path('unread-count/', views.UnreadCountView.as_view()),
     path('ice-servers/', views.IceServersView.as_view()),
+    path('group-calls/<int:group_id>/', views.GroupCallStateView.as_view()),
 ]
