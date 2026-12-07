@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.mixins import paginate
+from apps.friends.services import blocked_ids, is_blocked_between
 from apps.core.pagination import NewestFirstCursor, StandardPage
 
 from .models import Conversation, Message, Participant
@@ -21,7 +22,11 @@ def my_participations(user):
     unread = Message.objects.filter(conversation=OuterRef('conversation_id'), id__gt=OuterRef('last_read_id')) \
         .exclude(sender=OuterRef('user_id')).order_by().values('conversation').annotate(c=Count('id')).values('c')
     last_id = Message.objects.filter(conversation=OuterRef('conversation_id')).order_by('-id').values('id')[:1]
-    return (Participant.objects.filter(user=user)
+    hidden = blocked_ids(user)
+    qs = Participant.objects.filter(user=user)
+    if hidden:  # conversations with someone who is blocked (either way) disappear
+        qs = qs.exclude(conversation__participants__user_id__in=hidden)
+    return (qs
             .select_related('conversation')
             .annotate(unread=Coalesce(Subquery(unread), Value(0)), last_message_id=Subquery(last_id)))
 
@@ -67,6 +72,8 @@ class ConversationListCreateView(APIView):
         if other_id == request.user.pk:
             raise serializers.ValidationError({'detail': 'You cannot message yourself.'})
         other = get_object_or_404(User, pk=other_id, is_active=True)
+        if is_blocked_between(request.user, other):
+            raise serializers.ValidationError({'detail': 'You cannot message this person.'})
         key = '-'.join(map(str, sorted([request.user.pk, other.pk])))
         try:
             with transaction.atomic():

@@ -7,8 +7,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.serializers import MiniUserSerializer
-from apps.core.uploads import classify_upload
-from apps.friends.services import friend_ids
+from apps.core.uploads import classify_upload, sanitize_image
+from apps.friends.services import blocked_ids, friend_ids
 
 from .models import Story, StoryView
 from .serializers import StorySerializer
@@ -17,7 +17,7 @@ from .serializers import StorySerializer
 class StoryListCreateView(APIView):
     def get(self, request):
         me = request.user
-        authors = [me.pk, *friend_ids(me)]
+        authors = [me.pk, *(set(friend_ids(me)) - blocked_ids(me))]
         qs = (Story.active().filter(author_id__in=authors).select_related('author')
               .annotate(seen=Exists(StoryView.objects.filter(story=OuterRef('pk'), viewer=me)),
                         view_total=Count('views')).order_by('id'))
@@ -43,7 +43,8 @@ class StoryListCreateView(APIView):
         except DjangoValidationError as e:
             raise serializers.ValidationError({'media': e.messages})
         caption = str(request.data.get('caption', ''))[:200]
-        story = Story.objects.create(author=request.user, media=f, media_type=kind, caption=caption)
+        story = Story.objects.create(author=request.user, media=sanitize_image(f) if kind == 'image' else f,
+                                     media_type=kind, caption=caption)
         story.seen, story.view_total = True, 0
         return Response(StorySerializer(story, context={'request': request}).data, status=201)
 

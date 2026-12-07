@@ -31,3 +31,16 @@ class FriendRequest(models.Model):
             models.CheckConstraint(condition=~Q(sender=F('receiver')), name='friend_request_not_self'),
         ]
         ordering = ['-id']
+
+
+class Block(models.Model):
+    blocker = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocks_made')
+    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocks_received')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['blocker', 'blocked'], name='uniq_block'),
+            models.CheckConstraint(condition=~Q(blocker=F('blocked')), name='block_not_self'),
+        ]
+        ordering = ['-id']

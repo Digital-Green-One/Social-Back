@@ -12,9 +12,9 @@ from . import services
 from .models import Friendship, FriendRequest
 
 
-def _friends_queryset(target, q):
+def _friends_queryset(target, q, viewer):
     ids = services.friend_ids(target)
-    qs = User.objects.filter(pk__in=ids, is_active=True)
+    qs = User.objects.filter(pk__in=ids, is_active=True).exclude(pk__in=services.blocked_ids(viewer))
     for token in (q or '').split()[:4]:
         qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
     return qs.order_by('first_name', 'username')
@@ -24,7 +24,7 @@ class MyFriendsView(generics.ListAPIView):
     serializer_class = MiniUserSerializer
 
     def get_queryset(self):
-        return _friends_queryset(self.request.user, self.request.query_params.get('q'))
+        return _friends_queryset(self.request.user, self.request.query_params.get('q'), self.request.user)
 
 
 class UserFriendsView(ListWithContextMixin, generics.ListAPIView):
@@ -32,7 +32,7 @@ class UserFriendsView(ListWithContextMixin, generics.ListAPIView):
 
     def get_queryset(self):
         target = get_object_or_404(User, username__iexact=self.kwargs['username'], is_active=True)
-        return _friends_queryset(target, self.request.query_params.get('q'))
+        return _friends_queryset(target, self.request.query_params.get('q'), self.request.user)
 
     def build_list_context(self, items):
         return {'status_map': services.relationship_map(self.request.user, [u.pk for u in items])}

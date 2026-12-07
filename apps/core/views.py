@@ -7,7 +7,7 @@ from apps.accounts.models import User
 from apps.accounts.serializers import UserWithStatusSerializer
 from apps.communities.models import Group, Membership
 from apps.communities.serializers import GroupSerializer
-from apps.friends.services import relationship_map
+from apps.friends.services import blocked_ids, relationship_map
 from apps.posts.models import Post
 from apps.posts.selectors import annotate_posts, visible_posts
 from apps.posts.serializers import PostSerializer
@@ -21,7 +21,7 @@ class SearchView(APIView):
         me = request.user
         ctx = {'request': request}
 
-        users_qs = User.objects.filter(is_active=True)
+        users_qs = User.objects.filter(is_active=True).exclude(pk__in=blocked_ids(me))
         for token in q.split()[:4]:
             users_qs = users_qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
         users = list(users_qs.order_by('first_name', 'username')[:10])

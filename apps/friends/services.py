@@ -6,13 +6,37 @@ from django.db.models import Q
 from apps.accounts.models import User
 from apps.notifications.services import notify
 
-from .models import Friendship, FriendRequest
+from .models import Block, Friendship, FriendRequest
 
 
 def friend_ids(user):
     """All friend user ids as a list (fine up to many thousands of friends)."""
     rows = Friendship.objects.filter(Q(user1=user) | Q(user2=user)).values_list('user1_id', 'user2_id')
     return [b if a == user.pk else a for a, b in rows]
+
+
+def blocked_ids(user):
+    """Ids of everyone who is blocked by `user` OR has blocked `user` (blocking hides both ways)."""
+    rows = Block.objects.filter(Q(blocker=user) | Q(blocked=user)).values_list('blocker_id', 'blocked_id')
+    return {b if a == user.pk else a for a, b in rows}
+
+
+def is_blocked_between(a, b):
+    return Block.objects.filter(Q(blocker=a, blocked=b) | Q(blocker=b, blocked=a)).exists()
+
+
+@transaction.atomic
+def block_user(blocker, target):
+    if blocker.pk == target.pk:
+        raise ValueError('You cannot block yourself.')
+    Block.objects.get_or_create(blocker=blocker, blocked=target)
+    unfriend(blocker, target)
+    FriendRequest.objects.filter(
+        Q(sender=blocker, receiver=target) | Q(sender=target, receiver=blocker)).delete()
+
+
+def unblock_user(blocker, target):
+    Block.objects.filter(blocker=blocker, blocked=target).delete()
 
 
 def are_friends(a, b):
@@ -30,6 +54,8 @@ def send_request(sender, receiver):
     """Returns ('friends'|'request_sent', request|None). Raises ValueError with a user-facing message."""
     if sender.pk == receiver.pk:
         raise ValueError('You cannot add yourself as a friend.')
+    if is_blocked_between(sender, receiver):
+        raise ValueError('You cannot send a friend request to this person.')
     if are_friends(sender, receiver):
         raise ValueError('You are already friends.')
     reverse = FriendRequest.objects.filter(sender=receiver, receiver=sender).first()
@@ -71,6 +97,8 @@ def relationship_map(viewer, user_ids):
         result[rid] = 'request_sent'
     for sid in FriendRequest.objects.filter(receiver=viewer, sender_id__in=ids).values_list('sender_id', flat=True):
         result[sid] = 'request_received'
+    for bid in Block.objects.filter(blocker=viewer, blocked_id__in=ids).values_list('blocked_id', flat=True):
+        result[bid] = 'blocked'
     return result
 
 
@@ -95,7 +123,7 @@ def mutual_counts(viewer, user_ids):
 def suggestions(viewer, limit=20):
     """People you may know: friends-of-friends ranked by mutual count, then newest users."""
     mine = set(friend_ids(viewer))
-    exclude = mine | {viewer.pk}
+    exclude = mine | {viewer.pk} | blocked_ids(viewer)
     exclude |= set(FriendRequest.objects.filter(sender=viewer).values_list('receiver_id', flat=True))
     exclude |= set(FriendRequest.objects.filter(receiver=viewer).values_list('sender_id', flat=True))
 
