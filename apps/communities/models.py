@@ -10,7 +10,8 @@ class Group(models.Model):
     description = models.CharField(max_length=1000, blank=True)
     privacy = models.CharField(max_length=10, choices=[(PUBLIC, 'Public'), (PRIVATE, 'Private')], default=PUBLIC)
     cover = models.ImageField(upload_to=UploadTo('group_covers'), null=True, blank=True)
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='created_groups')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='created_groups')
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

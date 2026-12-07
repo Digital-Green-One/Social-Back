@@ -4,7 +4,7 @@ from django.contrib.auth import password_validation
 from rest_framework import serializers
 
 from apps.core.fields import RelativeImageField
-from apps.core.uploads import validate_image_file
+from apps.core.uploads import sanitize_image, validate_image_file
 
 from .models import User
 
@@ -43,6 +43,7 @@ class MeSerializer(MiniUserSerializer):
         model = User
         fields = MiniUserSerializer.Meta.fields + [
             'email', 'bio', 'location', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
+            'is_staff', 'is_superuser',
         ]
         read_only_fields = fields
 
@@ -64,6 +65,12 @@ class MeUpdateSerializer(serializers.ModelSerializer):
         if not v.strip():
             raise serializers.ValidationError('First name is required.')
         return v.strip()
+
+    def validate_avatar(self, f):
+        return sanitize_image(f)
+
+    def validate_cover(self, f):
+        return sanitize_image(f)
 
     def update(self, instance, validated):
         for flag, field in (('remove_avatar', 'avatar'), ('remove_cover', 'cover')):
@@ -118,6 +125,16 @@ class RegisterSerializer(serializers.Serializer):
 class LoginSerializer(serializers.Serializer):
     login = serializers.CharField()
     password = serializers.CharField()
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(max_length=128)
 
 
 class PasswordChangeSerializer(serializers.Serializer):

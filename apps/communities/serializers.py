@@ -2,14 +2,14 @@ from rest_framework import serializers
 
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.fields import RelativeImageField
-from apps.core.uploads import validate_image_file
+from apps.core.uploads import sanitize_image, validate_image_file
 
 from .models import Group, Membership
 
 
 class GroupSerializer(serializers.ModelSerializer):
     cover = RelativeImageField(read_only=True)
-    created_by = MiniUserSerializer(read_only=True)
+    created_by = MiniUserSerializer(read_only=True, allow_null=True)
     member_count = serializers.IntegerField(read_only=True)
     my_status = serializers.SerializerMethodField()
     my_role = serializers.SerializerMethodField()
@@ -41,6 +41,9 @@ class GroupWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Group
         fields = ['name', 'description', 'privacy', 'cover']
+
+    def validate_cover(self, f):
+        return sanitize_image(f)
 
     def validate_name(self, v):
         v = v.strip()

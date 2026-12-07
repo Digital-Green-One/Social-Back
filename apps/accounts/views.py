@@ -1,21 +1,35 @@
 from django.contrib.auth import password_validation
+from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.db import transaction
 from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import generics, permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.core.mixins import ListWithContextMixin
 from apps.friends import services as friend_services
-from apps.friends.models import Friendship, FriendRequest
+from apps.communities.models import Membership
+from apps.friends.models import Block, Friendship, FriendRequest
 
 from .models import User
-from .serializers import (LoginSerializer, MeSerializer, MeUpdateSerializer, PasswordChangeSerializer,
-                          ProfileSerializer, RegisterSerializer, UserWithStatusSerializer)
+from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
+                          PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
+                          RegisterSerializer, UserWithStatusSerializer)
+
+
+DUMMY_HASH = make_password('not-a-real-password')
 
 
 def token_response(user, http_status=200):
@@ -44,6 +58,8 @@ class LoginView(AuthThrottleMixin, APIView):
         s.is_valid(raise_exception=True)
         login = s.validated_data['login'].strip()
         user = User.objects.filter(Q(username__iexact=login) | Q(email__iexact=login)).first()
+        if not user:
+            check_password(s.validated_data['password'], DUMMY_HASH)  # same work as a real check: no user-enumeration timing leak
         if not user or not user.is_active or not user.check_password(s.validated_data['password']):
             return Response({'detail': 'Invalid username/email or password.'}, status=401)
         return token_response(user)
@@ -83,6 +99,26 @@ class MeView(generics.RetrieveUpdateAPIView):
     def get_serializer_class(self):
         return MeUpdateSerializer if self.request.method in ('PATCH', 'PUT') else MeSerializer
 
+    @transaction.atomic
+    def delete(self, request):
+        """Permanently delete the account (password required). Uploaded files go with it."""
+        user = request.user
+        if not user.check_password(str(request.data.get('password', ''))):
+            raise serializers.ValidationError({'password': ['Password is incorrect.']})
+        if user.is_superuser:
+            raise serializers.ValidationError({'detail': 'Superusers cannot delete themselves here.'})
+        # Never orphan a community: the only admin of a group that still has other members must hand over first.
+        for m in Membership.objects.filter(user=user, role=Membership.ADMIN, status=Membership.APPROVED).select_related('group'):
+            others = Membership.objects.filter(group=m.group, status=Membership.APPROVED).exclude(user=user)
+            if others.exists() and not others.filter(role=Membership.ADMIN).exists():
+                raise serializers.ValidationError({'detail': f'You are the only admin of "{m.group.name}". '
+                                                             'Promote another admin or delete the group first.'})
+        for f in (user.avatar, user.cover):
+            if f:
+                f.delete(save=False)
+        user.delete()
+        return Response(status=204)
+
     def update(self, request, *args, **kwargs):
         s = MeUpdateSerializer(request.user, data=request.data, partial=True)
         s.is_valid(raise_exception=True)
@@ -94,7 +130,7 @@ class UserSearchView(ListWithContextMixin, generics.ListAPIView):
     serializer_class = UserWithStatusSerializer
 
     def get_queryset(self):
-        qs = User.objects.filter(is_active=True)
+        qs = User.objects.filter(is_active=True).exclude(pk__in=friend_services.blocked_ids(self.request.user))
         q = (self.request.query_params.get('q') or '').strip()
         for token in q.split()[:4]:
             qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
@@ -108,6 +144,9 @@ class ProfileView(APIView):
     def get(self, request, username):
         user = get_object_or_404(User, username__iexact=username, is_active=True)
         me = request.user
+        # If they blocked me the profile does not exist as far as I can tell.
+        if Block.objects.filter(blocker=user, blocked=me).exists():
+            raise Http404
         data = ProfileSerializer(user).data
         data['friends_count'] = Friendship.objects.filter(Q(user1=user) | Q(user2=user)).count()
         if user.pk == me.pk:
@@ -122,3 +161,104 @@ class ProfileView(APIView):
             data.update(friendship_status=status_, friend_request_id=req_id,
                         mutual_friends_count=friend_services.mutual_counts(me, [user.pk]).get(user.pk, 0))
         return Response(data)
+
+
+class BlockView(APIView):
+    def _target(self, request, username):
+        target = get_object_or_404(User, username__iexact=username, is_active=True)
+        # Someone who blocked you stays invisible to you.
+        if Block.objects.filter(blocker=target, blocked=request.user).exists():
+            raise Http404
+        return target
+
+    def post(self, request, username):
+        target = self._target(request, username)
+        try:
+            friend_services.block_user(request.user, target)
+        except ValueError as e:
+            raise serializers.ValidationError({'detail': str(e)})
+        return Response(status=204)
+
+    def delete(self, request, username):
+        friend_services.unblock_user(request.user, self._target(request, username))
+        return Response(status=204)
+
+
+class BlockedListView(generics.ListAPIView):
+    serializer_class = MiniUserSerializer
+
+    def get_queryset(self):
+        return User.objects.filter(blocks_received__blocker=self.request.user).order_by('-blocks_received__id')
+
+
+def revoke_sessions(user):
+    """Blacklist every outstanding refresh token so all devices must log in again."""
+    for t in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=t)
+
+
+class PasswordResetRequestView(AuthThrottleMixin, APIView):
+    def post(self, request):
+        s = PasswordResetRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=s.validated_data['email'], is_active=True).first()
+        if user:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)   # single-use: changes when the password changes
+            link = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
+            send_mail(
+                'Reset your Hubbly password',
+                f"Hi {user.first_name or user.username},\n\nUse this link to choose a new password "
+                f"(valid for 1 hour):\n{link}\n\nIf you did not ask for this, ignore this email.",
+                settings.DEFAULT_FROM_EMAIL, [user.email])
+        return Response(status=204)   # identical answer whether or not the email exists
+
+
+class PasswordResetConfirmView(AuthThrottleMixin, APIView):
+    INVALID = {'detail': 'This reset link is invalid or has expired.'}
+
+    def post(self, request):
+        s = PasswordResetConfirmSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        try:
+            user = User.objects.get(pk=force_str(urlsafe_base64_decode(d['uid'])), is_active=True)
+        except (ValueError, TypeError, OverflowError, User.DoesNotExist):
+            return Response(self.INVALID, status=400)
+        if not default_token_generator.check_token(user, d['token']):
+            return Response(self.INVALID, status=400)
+        try:
+            password_validation.validate_password(d['new_password'], user)
+        except DjangoValidationError as e:
+            raise serializers.ValidationError({'new_password': list(e.messages)})
+        user.set_password(d['new_password'])
+        user.save(update_fields=['password'])
+        revoke_sessions(user)
+        return Response(status=204)
+
+
+class AccountExportView(APIView):
+    """GDPR-style data portability: everything the user created, as one JSON download."""
+
+    def get(self, request):
+        from apps.chat.models import Message
+        from apps.posts.models import Comment, Post, Reaction, SavedPost
+        from apps.posts.serializers import listing_dict
+        u = request.user
+        data = {
+            'profile': MeSerializer(u).data,
+            'posts': [{'id': p.id, 'kind': p.kind, 'content': p.content, 'privacy': p.privacy,
+                       'group_id': p.group_id, 'created_at': p.created_at,
+                       'media': [m.file.url for m in p.media.all()], 'listing': listing_dict(p)}
+                      for p in Post.objects.filter(author=u).select_related('listing').prefetch_related('media')],
+            'comments': list(Comment.objects.filter(author=u).values('id', 'post_id', 'content', 'created_at')),
+            'reactions': list(Reaction.objects.filter(user=u).values('post_id', 'type', 'created_at')),
+            'saved_post_ids': list(SavedPost.objects.filter(user=u).values_list('post_id', flat=True)),
+            'friends': list(User.objects.filter(pk__in=friend_services.friend_ids(u)).values_list('username', flat=True)),
+            'blocked': list(User.objects.filter(blocks_received__blocker=u).values_list('username', flat=True)),
+            'groups': list(Membership.objects.filter(user=u).values('group__name', 'role', 'status')),
+            'messages_sent': list(Message.objects.filter(sender=u).values('conversation_id', 'content', 'created_at')),
+        }
+        resp = Response(data)
+        resp['Content-Disposition'] = f'attachment; filename="hubbly-data-{u.username}.json"'
+        return resp
