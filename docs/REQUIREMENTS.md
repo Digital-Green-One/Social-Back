@@ -57,10 +57,13 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | L-04 | Calls respect privacy: only 1:1 conversation members, never through a block; a stranger cannot ring, join, hijack or inject into a call | M | `call_peer`, per-socket call state; forged-id and block tests |
 | L-05 | Real-life call situations behave: busy, both calling at once, caller cancels, no answer (leaves a missed-call note), declined, answered on another tab, camera/microphone blocked, connection lost | M | state machine in `social-web/src/lib/calls.tsx`; each case is a browser test |
 | L-06 | Calls connect for most networks (STUN) and, with a TURN relay, for the rest; TURN credentials expire and the secret never reaches the browser | S | `IceServersTests`. **TURN relay itself is not tested end-to-end** (see ADR 0007) |
-
-| L-07 | Members of a community Group can hold a **group audio/video call** (up to 6 by default), see who is in it before joining, and leave and rejoin | M | [ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md); `tests/test_group_calls.py` (15); `e2e/group-calls.mjs` (4 browsers, live media on every connection) |
+| L-07 | Members of a community Group can hold a **group audio/video call** (up to 6 by default), see who is in it before joining, and leave and rejoin | M | [ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md); `tests/test_group_calls.py` (25); `e2e/group-calls.mjs` (4 browsers, live media on every connection) |
 | L-08 | Only approved members can join; nobody can be put in a room with someone they have a block with; a full room refuses | M | refusal tests; browser test over the live socket |
 | L-09 | The room stays correct under timing problems: simultaneous joins, a dropped and re-established socket, the same person on two tabs, a stale socket closing late, a crashed server | M | the stale-socket and ghost tests; the browser test drops a member's live socket mid-call and then joins a fourth person |
+| L-10 | Anyone in a call can see whether the others are **muted**; someone who joins later sees it at once, and a dropped signalling socket does not lose it | S | state sent peer to peer on the data channel ([ADR 0009](adr/0009-camera-screen-and-call-notifications.md)); `e2e/calls.mjs`, `e2e/group-calls.mjs` (marker shows, clears, survives a reconnect, reaches a late joiner) |
+| L-11 | A **camera can be turned on after joining with audio only**, and off again, in 1:1 and group calls, with nothing renegotiated; turning it off really releases the camera | M | always-negotiated video slot + `replaceTrack` (ADR 0009); browser tests count `negotiationneeded` events (0) and check the track ends |
+| L-12 | A person can **share their screen**, also from an audio-only call; it takes the stage, replaces the camera while it lasts and the camera returns; nothing keeps capturing after a call, even one ended mid-share or mid-permission-prompt | M | `social-web/src/lib/localMedia.ts`; browser tests check every captured track is stopped after each call and that bitrate caps follow camera/screen |
+| L-13 | When someone starts a group call the other members are **told** (bell, plus a Join prompt if they are online elsewhere in the app), never more than once per 10 minutes per group, to at most 1000 people, and exactly one person counts as the starter even when two join at once | M | `GroupCallStartedNotificationTests` (starter rule, cooldown, cap, blocks, unread skip); browser test: prompt, bell, no prompt on the group page, join from the prompt |
 
 ### Safety and moderation
 | ID | Requirement | P | Evidence |
@@ -111,7 +114,7 @@ Numbers are **measured**, on PostgreSQL 16 with 30,000 posts, 39,000 comments, 6
 
 ## 6. Out of scope (on purpose)
 
-Payments and escrow, calls larger than the mesh cap (needs an SFU), screen sharing, online presence, video transcoding, a recommendation algorithm, native mobile apps.
+Payments and escrow, calls larger than the mesh cap (needs an SFU), call recording, sharing system audio, online presence, video transcoding, a recommendation algorithm, native mobile apps.
 Each has a place in the [ROADMAP](ROADMAP.md); none is needed to prove the core problem is solved.
 
 ## 7. Assumptions I made (change these if they are wrong)

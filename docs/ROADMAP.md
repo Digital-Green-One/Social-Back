@@ -33,8 +33,8 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Platform quality
 | Feature | Where |
 |---|---|
-| **Bigger group calls, screen sharing, recording** | group calls are a capped mesh today ([ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md)); beyond ~6 people use an SFU (LiveKit or mediasoup) and keep the signalling and roster on the socket |
-| **Group call polish**: remote mute indicators, camera on after joining audio-only, ring/notify members when a call starts | `social-web/src/lib/groupcalls.tsx`; a notification fan-out needs batching for large groups |
+| **Bigger group calls and recording** | group calls are a capped mesh today ([ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md), with screen sharing, camera switching and call-started notifications in [ADR 0009](adr/0009-camera-screen-and-call-notifications.md)); beyond ~6 people use an SFU (LiveKit or mediasoup) and keep the signalling and roster on the socket. Recording needs the SFU too |
+| **Group call polish**: choose who is on the stage, share system or tab audio, a raised-hand signal, per-person volume | `social-web/src/lib/groupcalls.tsx`, `GroupCallOverlay.tsx`; state already travels peer to peer on the `ctl` channel (`src/lib/webrtc.ts`) |
 | **Incoming-call ringtone and browser notification**, call duration/history in the chat | `social-web/src/lib/calls.tsx`; Notification API + a user-gesture-unlocked audio element |
 | **Online presence** ("active now") | extra frame types on the existing socket (`apps/chat/consumers.py`, `social-web/src/lib/live.ts`); see [ADR 0006](adr/0006-websockets-with-channels.md) |
 | **Background jobs** (Celery/RQ): thumbnails, video transcoding, spam scoring, `cleanup_stories` on a schedule | new `apps/core/tasks.py`; call from `save_media` / `check_post` |
