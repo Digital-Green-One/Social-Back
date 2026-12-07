@@ -16,6 +16,7 @@ class Notification(models.Model):
         'listing_sold': 'sold a listing you saved',
         'price_drop': 'lowered the price of a listing you saved',
         'group_call': 'started a call in',
+        'chat_added': 'added you to the group chat',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -23,6 +24,8 @@ class Notification(models.Model):
     post = models.ForeignKey('posts.Post', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     comment = models.ForeignKey('posts.Comment', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     group = models.ForeignKey('communities.Group', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    # A group chat ("Alice started a call in Weekend trip"): set instead of `group` when the place is a chat, not a community.
+    conversation = models.ForeignKey('chat.Conversation', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -34,4 +37,7 @@ class Notification(models.Model):
     def message(self):
         text = f'{self.actor.full_name} {self.VERBS[self.verb]}'
         # "Alice started a call in Gadget Talk": the verb alone would not say where.
-        return f'{text} {self.group.name}' if self.verb == 'group_call' and self.group_id else text
+        if self.verb in ('group_call', 'chat_added'):
+            place = self.group.name if self.group_id else self.conversation.name if self.conversation_id else ''
+            return f'{text} {place}'.rstrip()
+        return text
