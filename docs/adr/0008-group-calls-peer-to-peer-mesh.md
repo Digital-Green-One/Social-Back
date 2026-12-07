@@ -34,6 +34,7 @@ running and scaling a media server that sits on the media path. Do that when roo
   no glare and nothing to negotiate, however people join.
 * **The side sending the offer always includes a video slot**, `recvonly` if it has no camera. Otherwise an audio-only member who happens to
   be the offerer would receive nobody's video, with no error anywhere (the browser test proves this: removing it yields 0 bytes of video).
+  *([ADR 0009](0009-camera-screen-and-call-notifications.md) makes the slot two-way for everyone, which is what lets a camera or a screen be switched on later.)*
 * **Rejoin must not rebuild healthy connections.** After a socket reconnect (it is closed on purpose when its 30-minute token expires, and
   media is peer to peer) the client re-sends its join; peers keep any connection that is still `connected` and only update the channel mapping.
   A server "peer left" is advisory while that connection is up; a tile is removed on the data-channel "bye", on `failed`, after 10 s
@@ -43,14 +44,16 @@ running and scaling a media server that sits on the media path. Do that when roo
   room; an incoming 1:1 call during a group call is declined as busy.
 * **Who may join:** only *approved* members (pending requests and non-members of public groups are refused). A join is refused if the joiner
   and anyone already in the room have a block between them, in either direction. A block made *during* a call does not eject anyone.
-* **No push to every member when a call starts** (that fan-out is O(members) for a big group). The group page shows a banner fed by
-  `GET /api/chat/group-calls/{group}/`, polled every few seconds; blocked people are not shown there.
+* **No unbounded push to every member when a call starts** (that fan-out is O(members) for a big group). The group page shows a banner fed by
+  `GET /api/chat/group-calls/{group}/`, polled every few seconds; blocked people are not shown there. *(A bounded, rate-limited notification
+  was added later: [ADR 0009](0009-camera-screen-and-call-notifications.md).)*
 
 ## Consequences
 * A new table and migration (`chat.0003_group_call_participant`): run `manage.py migrate`.
 * Cost and quality degrade with n; the cap is a product limit, not a bug. TURN makes it worse (every relayed pair uses server bandwidth), so a
   busy deployment with TURN should expect group calls to dominate its relay traffic: that is the signal to adopt an SFU.
-* Not built: remote mute indicators, turning the camera on after joining audio-only (needs renegotiation), screen sharing, ringing/notifying
-  members when a call starts, recording, calls in private chats with more than two people (the app has no such chats).
+* Not built here, added later in [ADR 0009](0009-camera-screen-and-call-notifications.md): remote mute indicators, turning the camera on after joining
+  audio-only, screen sharing, notifying members when a call starts. Still not built: recording, and calls in private chats with more than two people
+  (the app has no such chats).
 * A person who closes their tab without a clean goodbye stays on the roster for up to 2 minutes (until `last_seen` expires); their connections
   fail within seconds, so the effect is a stale name on the banner, not a stuck call.

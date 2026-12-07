@@ -52,5 +52,6 @@ peer-to-peer WebRTC.
   (the tests use host candidates on one machine). Verify it with a real call between two different networks before relying on it.
 * The default STUN server is public (Google's): it sees callers' IP addresses. Set `STUN_URLS` to your own coturn for production.
 * `getUserMedia` needs **HTTPS** (or `localhost`). Over plain HTTP on a LAN address the buttons are disabled with an explanation.
-* 1:1 only. Group calls need an SFU. Also not built: screen sharing, ringtone/browser notification for an incoming call (a
-  background tab shows the ringing card but makes no sound), call duration in the chat, ICE restart after a network change.
+* 1:1 only here: group calls are a capped mesh ([ADR 0008](0008-group-calls-peer-to-peer-mesh.md)), and turning a camera on mid-call, screen sharing and
+  mute markers came later ([ADR 0009](0009-camera-screen-and-call-notifications.md)). Still not built: ringtone/browser notification for an incoming call
+  (a background tab shows the ringing card but makes no sound), call duration in the chat, ICE restart after a network change.
