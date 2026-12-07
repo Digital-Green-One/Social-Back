@@ -3,8 +3,9 @@
 **Status:** accepted
 
 ## Context
-[ADR 0007](0007-webrtc-calls-signalled-over-the-socket.md) gave 1:1 calls. People also want to talk as a group. The app has **no group chat**: its
-only group is the community `Group` (members, roles, private/public). So a group call is a call *room* attached to a community Group.
+[ADR 0007](0007-webrtc-calls-signalled-over-the-socket.md) gave 1:1 calls. People also want to talk as a group. At the time the app had **no group chat**: its
+only group was the community `Group` (members, roles, private/public). So a group call is a call *room* attached to a community Group.
+*([ADR 0010](0010-group-chats-and-calls-inside-them.md) later added group chats, and rooms that belong to one; everything below holds for them too.)*
 
 Options: a **mesh** (every participant connects to every other, no media server), or an **SFU** (each participant sends one
 stream to a server that forwards it to the others: LiveKit, mediasoup).
@@ -20,7 +21,7 @@ running and scaling a media server that sits on the media path. Do that when roo
 
 **Rules that make a mesh correct** (each one is a real failure otherwise, and each is tested):
 
-* **The roster lives in the database** (`GroupCallParticipant`, unique per `(group, user)`), not in per-socket memory as for 1:1
+* **The roster lives in the database** (`GroupCallParticipant`, unique per `(group, user)`, and since ADR 0010 per `(conversation, user)` for group chats), not in per-socket memory as for 1:1
   calls, because a room spans sockets and server processes. `last_seen` is refreshed by the socket's keep-alive ping and rows older
   than 2 minutes are ignored, so a crashed server cannot leave ghost participants.
 * **Join order: save my row, then read the roster, then tell everyone on it.** Two people joining at the same moment can then never both
@@ -53,7 +54,7 @@ running and scaling a media server that sits on the media path. Do that when roo
 * Cost and quality degrade with n; the cap is a product limit, not a bug. TURN makes it worse (every relayed pair uses server bandwidth), so a
   busy deployment with TURN should expect group calls to dominate its relay traffic: that is the signal to adopt an SFU.
 * Not built here, added later in [ADR 0009](0009-camera-screen-and-call-notifications.md): remote mute indicators, turning the camera on after joining
-  audio-only, screen sharing, notifying members when a call starts. Still not built: recording, and calls in private chats with more than two people
-  (the app has no such chats).
+  audio-only, screen sharing, notifying members when a call starts. Group chats, with calls inside them, came after that ([ADR 0010](0010-group-chats-and-calls-inside-them.md)).
+  Still not built: recording.
 * A person who closes their tab without a clean goodbye stays on the roster for up to 2 minutes (until `last_seen` expires); their connections
   fail within seconds, so the effect is a stale name on the banner, not a stuck call.

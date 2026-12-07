@@ -57,3 +57,4 @@ is in a call, and not on that group's page, which has its own banner) and the be
 * Several people can share at once; the first in the list gets the stage.
 * In a group of over 1000 members only the newest 1000 are notified. A second call within 10 minutes does not notify again (the banner still shows it).
 * The TURN relay is still untested against a real coturn (ADR 0007); a mesh with screen shares will lean on it hard on restrictive networks.
+* Group chats ([ADR 0010](0010-group-chats-and-calls-inside-them.md)) get the same notification, with the cooldown and the "already has an unread one" rule counted per chat.
