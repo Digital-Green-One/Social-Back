@@ -52,10 +52,12 @@ INSTALLED_APPS = [
     'apps.stories',
     'apps.chat',
     'apps.notifications',
+    'apps.moderation',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',      # serves the admin's static files without nginx
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -89,7 +91,7 @@ if os.environ.get('DB_ENGINE', 'sqlite') == 'postgres':
         'PORT': os.environ.get('DB_PORT', '5432'),
     }}
 else:
-    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}}
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ.get('SQLITE_PATH', BASE_DIR / 'db.sqlite3')}}
 
 AUTH_USER_MODEL = 'accounts.User'
 AUTH_PASSWORD_VALIDATORS = [
@@ -106,6 +108,8 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+# Serve uploads from Django itself (fine for demos/small installs; use nginx or object storage at scale).
+SERVE_MEDIA = os.environ.get('SERVE_MEDIA', 'true' if DEBUG else 'false').lower() == 'true'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -128,8 +132,11 @@ REST_FRAMEWORK = {
         'rest_framework.parsers.FormParser',
     ],
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
-    'DEFAULT_THROTTLE_CLASSES': [],
-    'DEFAULT_THROTTLE_RATES': {'auth': '1000/min' if TESTING else os.environ.get('AUTH_THROTTLE', '30/min')},
+    'DEFAULT_THROTTLE_CLASSES': ['apps.core.throttles.WriteThrottle'],
+    'DEFAULT_THROTTLE_RATES': {
+        'auth': '1000/min' if TESTING else os.environ.get('AUTH_THROTTLE', '30/min'),
+        'write': '100000/min' if TESTING else os.environ.get('WRITE_THROTTLE', '120/min'),
+    },
 }
 
 SIMPLE_JWT = {
@@ -144,5 +151,22 @@ CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', '')
 
 if not DEBUG:
     SECURE_CONTENT_TYPE_NOSNIFF = True
-    SESSION_COOKIE_SECURE = True
-    CSRF_COOKIE_SECURE = True
+    # Behind a TLS-terminating proxy (nginx, Caddy, a cloud load balancer) set HTTPS_ONLY=true.
+    if os.environ.get('HTTPS_ONLY', 'false').lower() == 'true':
+        SESSION_COOKIE_SECURE = True
+        CSRF_COOKIE_SECURE = True
+        SECURE_SSL_REDIRECT = True
+        SECURE_HSTS_SECONDS = 31536000
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Email (password reset). Dev default prints emails to the API terminal; set EMAIL_HOST etc. for real SMTP.
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+EMAIL_HOST = os.environ.get('EMAIL_HOST', 'localhost')
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '25'))
+EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'false').lower() == 'true'
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Hubbly <no-reply@hubbly.local>')
+# Where password-reset links point (the Next.js app).
+FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
+PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour

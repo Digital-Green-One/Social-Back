@@ -1,7 +1,7 @@
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.views.static import serve
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.urls import auth_urlpatterns
@@ -22,7 +22,8 @@ urlpatterns = [
     path('api/chat/', include('apps.chat.urls')),
     path('api/notifications/', include('apps.notifications.urls')),
     path('api/search/', SearchView.as_view()),
+    path('api/admin/', include('apps.moderation.urls')),
 ]
-# Dev only: in production serve MEDIA_ROOT from nginx/object storage.
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Uploads: served by Django in dev (or when SERVE_MEDIA=true); behind nginx/object storage at scale.
+if settings.SERVE_MEDIA:
+    urlpatterns += [re_path(r'^media/(?P<path>.*)$', serve, {'document_root': settings.MEDIA_ROOT})]
