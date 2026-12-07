@@ -247,3 +247,19 @@ A socket closing cancels a call that is still ringing but not a connected one.
 
 `GET /chat/ice-servers/` → `{ice_servers: [{urls:[stun...]}, {urls:[turn...], username, credential}], ttl}`. TURN is present only when `TURN_URLS` and
 `TURN_SECRET` are set; the credential is `base64(HMAC-SHA1(secret, "<expiry>:<user id>"))` and expires after `TURN_TTL` seconds.
+
+### Group calls (community Group rooms, peer-to-peer mesh)
+One room per community Group, approved members only, at most `GROUP_CALL_MAX` (default 6) people, a person in one call at a time. The roster is a table;
+clients address each other by **user id**. For every pair the **higher user id sends the offer**. Client to server:
+
+| Frame | Meaning |
+|---|---|
+| `{"type":"gcall.join","group_id":N,"media":"audio"\|"video"}` | enter the room (re-send it after a socket reconnect; the same person from another tab replaces the first) |
+| `{"type":"gcall.signal","group_id":N,"to":USER_ID,"data":{...}}` | offer / answer / candidate for one person in the room (same whitelist and 64 KB limit as 1:1) |
+| `{"type":"gcall.leave","group_id":N}` | leave |
+
+Server to client: `gcall.joined {group_id, max, participants:[{user, media}]}` (the roster, excluding you), `gcall.peer_joined {group_id, user, media}`,
+`gcall.peer_left {group_id, user_id}` (advisory), `gcall.signal {group_id, from: Mini, data}`, and `gcall.ended {group_id, reason}` with reason one of
+`not_member, full, blocked, busy, joined_elsewhere`. A block made during a call does not eject anyone.
+
+`GET /chat/group-calls/{group_id}/` (members only, `404` otherwise) -> `{active, participants:[{user, media}], max, joinable}`; people you have a block with are not listed.
