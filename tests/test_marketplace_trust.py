@@ -115,3 +115,50 @@ class ReviewTests(TrustBase):
             c.put('/api/users/seller/reviews/mine/', {'rating': 3}, format='json')
         self.assertEqual(n_queries(), few)
 
+
+class ListingChatTests(TrustBase):
+    def setUp(self):
+        super().setUp()
+        self.listing = self.sell()
+        self.conv = self.cb.post('/api/chat/conversations/', {'user_id': self.seller.pk}, format='json').data['id']
+
+    def send(self, **kw):
+        return self.cb.post(f'/api/chat/conversations/{self.conv}/messages/', {'content': 'Still available?', **kw}, format='json')
+
+    def test_message_carries_a_listing_card(self):
+        r = self.send(post_id=self.listing['id'])
+        self.assertEqual(r.status_code, 201, r.content)
+        about = r.data['about']
+        self.assertEqual((about['id'], about['title'], about['price'], about['status']),
+                         (self.listing['id'], 'Road bike', '100.00', 'available'))
+        self.assertTrue(about['thumbnail'].startswith('/media/'))
+        listed = self.cs.get(f'/api/chat/conversations/{self.conv}/messages/').data['results']
+        self.assertEqual(listed[0]['about']['title'], 'Road bike')
+        self.assertIsNone(self.send().data['about'])                            # plain messages unchanged
+
+    def test_only_real_visible_listings_can_be_attached(self):
+        plain_post = self.post(self.seller)
+        for bad in (plain_post['id'], 999999):
+            self.assertEqual(self.send(post_id=bad).status_code, 400)
+        self.cs.post('/api/users/buyer/block/')                                 # blocked: can't even message
+        self.assertEqual(self.send(post_id=self.listing['id']).status_code, 404)
+
+    def test_card_reflects_current_status_and_survives_listing_deletion(self):
+        self.send(post_id=self.listing['id'])
+        self.cs.patch(f'/api/marketplace/listings/{self.listing["id"]}/', {'status': 'sold'}, format='json')
+        self.assertEqual(self.cs.get(f'/api/chat/conversations/{self.conv}/messages/').data['results'][0]['about']['status'], 'sold')
+        self.cs.delete(f'/api/marketplace/listings/{self.listing["id"]}/')
+        msgs = self.cs.get(f'/api/chat/conversations/{self.conv}/messages/').data['results']
+        self.assertEqual((len(msgs), msgs[0]['about']), (1, None))              # message stays, card is gone
+
+    def test_message_list_has_constant_queries(self):
+        def n_queries():
+            with CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.cs.get(f'/api/chat/conversations/{self.conv}/messages/').status_code, 200)
+            return len(ctx)
+        self.send(post_id=self.listing['id'])
+        few = n_queries()
+        for _ in range(5):
+            self.send(post_id=self.sell()['id'])
+        self.assertEqual(n_queries(), few)
+

@@ -7,15 +7,27 @@ from .models import Message
 
 class MessageSerializer(serializers.ModelSerializer):
     sender = MiniUserSerializer(read_only=True)
+    about = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
-        fields = ['id', 'conversation', 'sender', 'content', 'created_at']
+        fields = ['id', 'conversation', 'sender', 'content', 'about', 'created_at']
         read_only_fields = fields
+
+    def get_about(self, obj):
+        """Listing card shown above the message. Needs select_related('about_post__listing') + prefetch('about_post__media')."""
+        post = obj.about_post
+        listing = getattr(post, 'listing', None) if post else None
+        if listing is None:
+            return None
+        media = next(iter(post.media.all()), None)
+        return {'id': post.pk, 'title': listing.title, 'price': str(listing.price), 'currency': listing.currency,
+                'status': listing.status, 'thumbnail': media.file.url if media else None}
 
 
 class MessageInputSerializer(serializers.Serializer):
     content = serializers.CharField(max_length=3000)
+    post_id = serializers.IntegerField(required=False, allow_null=True, default=None)
 
     def validate_content(self, v):
         v = v.strip()

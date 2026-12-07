@@ -97,18 +97,28 @@ class ConversationDetailView(APIView):
 class MessageListCreateView(APIView):
     def get(self, request, pk):
         conversation_for(request.user, pk)
-        qs = Message.objects.filter(conversation_id=pk).select_related('sender')
+        qs = (Message.objects.filter(conversation_id=pk).select_related('sender', 'about_post__listing')
+              .prefetch_related('about_post__media'))
         return paginate(self, request, qs, NewestFirstCursor, MessageSerializer)
 
     def post(self, request, pk):
         conversation_for(request.user, pk)
         s = MessageInputSerializer(data=request.data)
         s.is_valid(raise_exception=True)
+        about = None
+        if s.validated_data['post_id'] is not None:  # a listing the sender can actually see (privacy rule applies)
+            from apps.marketplace.views import listing_posts
+            about = listing_posts(request.user).filter(pk=s.validated_data['post_id']).first()
+            if about is None:
+                raise serializers.ValidationError({'post_id': ['That listing is not available.']})
         with transaction.atomic():
-            msg = Message.objects.create(conversation_id=pk, sender=request.user, content=s.validated_data['content'])
+            msg = Message.objects.create(conversation_id=pk, sender=request.user, content=s.validated_data['content'],
+                                         about_post=about)
             Conversation.objects.filter(pk=pk).update(updated_at=timezone.now())
             # Sending implies you have read everything up to your own message.
             Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=msg.id)
+        msg = (Message.objects.select_related('sender', 'about_post__listing').prefetch_related('about_post__media')
+               .get(pk=msg.pk))
         return Response(MessageSerializer(msg).data, status=201)
 
 
