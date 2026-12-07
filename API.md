@@ -132,16 +132,29 @@ Create group posts with `POST /posts/` + `group`.
 ## Chat (REST + live push)
 | | |
 |---|---|
-| `GET /chat/conversations/` (page) | `{id, user:Mini (the other person), last_message:{id,content,sender_id,created_at}\|null, unread_count, updated_at}` |
-| `POST /chat/conversations/` `{user_id}` (get-or-create) | 200/201 conversation |
-| `GET /chat/conversations/{id}/` | conversation |
-| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display; `?after=<id>` returns only messages newer than that id, used by the live poll) · `POST` `{content, post_id?}` (`post_id` = a listing the sender can see, else `400`) | `{id,conversation,sender:Mini,content,about,created_at}`; `about` is `{id,title,price,currency,status,thumbnail}` or `null` (also `null` once the listing is deleted) |
+| `GET /chat/conversations/` (page) | `{id, kind:"direct"\|"group", name, user:Mini (the other person; null in a group), last_message:{id,content,sender_id,sender_name,kind,created_at}\|null, unread_count, updated_at}`; a group also has `member_count, my_role, max_members` and `members` (a preview: a few other people, `[{user, role}]`). A constant number of queries however many groups are listed |
+| `POST /chat/conversations/` `{user_id}` (get-or-create, **1:1**) | 200/201 conversation |
+| `GET /chat/conversations/{id}/` | the same, and for a group **every** member in `members` with their `role` (`admin` \| `member`) |
+| `GET /chat/conversations/{id}/messages/` (cursor, **newest first** – reverse for display; `?after=<id>` returns only messages newer than that id, used by the live poll) · `POST` `{content, post_id?}` (`post_id` = a listing the sender can see, else `400`; not allowed in a group) | `{id,conversation,kind:"text"\|"system",sender:Mini,content,about,created_at}`; `about` is `{id,title,price,currency,status,thumbnail}` or `null` (also `null` once the listing is deleted). `kind:"system"` is a notice the server wrote ("Amy added Bob"; `sender` is whoever did it): it never counts as unread and cannot be posted. **Group chats:** nothing from before you were added, and nothing from anyone you have a block with (either way) |
 | `POST /chat/conversations/{id}/read/` | 204 |
 | `GET /chat/unread-count/` | `{count}` (conversations with unread messages) |
 
+### Group chats
+A group chat is a conversation with `kind:"group"`: a name, up to `GROUP_CHAT_MAX_MEMBERS` (default 20) people, one admin at a time (the creator, then the longest-standing member if the admin leaves).
+Anyone who is not blocked (either way) with the person adding them can be added. Not a member (or a 1:1 conversation) is a `404` on all of these; a member who is not an admin gets `403`
+where an admin is needed. See [ADR 0010](docs/adr/0010-group-chats-and-calls-inside-them.md).
+
+| | |
+|---|---|
+| `POST /chat/groups/` `{name (1-60 chars), user_ids:[..]}` (rate limited: `GROUP_CHAT_THROTTLE`, default 30/hour, shared with adding people) | `201` the group (detail form). `400` for a missing name, nobody picked, an unknown or inactive user, someone you have a block with, or too many people. Everyone added gets a `chat_added` notification |
+| `PATCH /chat/conversations/{id}/` `{name}` (admin) | the group; writes "X renamed the group to ..." into the chat |
+| `POST /chat/conversations/{id}/members/` `{user_ids:[..]}` (admin; same rate limit) | `201` the group. `400` if everyone is already in, the limit would be passed, or you have a block with someone |
+| `DELETE /chat/conversations/{id}/members/{user_id}/` (an admin for anyone; anyone for themselves, which is leaving) | `204`. The last admin leaving promotes the member who has been there longest; the last person leaving deletes the chat. The person is also taken out of the chat's running call |
+| `GET /chat/conversations/{id}/call/` | the chat's call room, as for community groups below: `{active, participants:[{user, media}], max, joinable}` |
+
 ## Notifications
-**Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, read, created_at }`
-verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call` (`group_call`: a member started a call in a group you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` links to it)
+**Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, conversation_id, read, created_at }`
+verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call, chat_added` (`group_call`: a member started a call in a group or group chat you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` (community group) or `conversation_id` (group chat) links to it. `chat_added`: "Alice added you to the group chat Weekend trip", with `conversation_id`)
 | | |
 |---|---|
 | `GET /notifications/` (cursor) | Notification[] |
@@ -223,10 +236,11 @@ or closes with code `4401` (bad/expired token, inactive user). Then it pushes (r
 | `{"type":"message","conversation_id":N,"message":Message}` | new message in one of my conversations (also echoed to the sender's other tabs) |
 | `{"type":"read","conversation_id":N}` | I read a conversation in another tab: refresh badges |
 | `{"type":"notification"}` | something new in my notifications: refetch the count/list |
-| `{"type":"typing","conversation_id":N,"user_id":M,"typing":true}` | the other participant is typing or stopped (never sent to the typist). Client → server: `{"type":"typing","conversation_id":N,"typing":bool}`; ignored unless you are in the conversation and not blocked; at most 1 per second per socket |
+| `{"type":"typing","conversation_id":N,"user_id":M,"name":"...","typing":true}` | someone in the conversation is typing or stopped (never sent to the typist; in a group, never to people with a block against them). Client → server: `{"type":"typing","conversation_id":N,"typing":bool}`; ignored unless you are in the conversation and not blocked; at most 1 per second per socket |
+| `{"type":"conversation","conversation_id":N,"change":"updated"\|"removed"}` | a group chat was renamed or its members changed (re-fetch it), or **you** are no longer in it (close it) |
 | `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
 | `call.incoming` / `call.ringing` / `call.accepted` / `call.signal` / `call.ended` | audio/video call signalling, see below |
-| `{"type":"gcall.started","group_id":N,"group_name":"...","media":"audio"\|"video","starter":Mini}` | someone started a call in a group I belong to (sent instead of `notification`, which it also stands for: the unread count went up); the starter never receives it |
+| `{"type":"gcall.started","group_id":N` or `"conversation_id":N,"group_name":"...","media":"audio"\|"video","starter":Mini}` | someone started a call in a community group (`group_id`) or a group chat (`conversation_id`; `group_name` is its name) I belong to (sent instead of `notification`, which it also stands for: the unread count went up); the starter never receives it |
 
 Origin must be an allowed host. Delivery is best effort: clients keep a fallback poll of `GET …/messages/?after=<id>`.
 
@@ -248,9 +262,11 @@ A socket closing cancels a call that is still ringing but not a connected one.
 `GET /chat/ice-servers/` → `{ice_servers: [{urls:[stun...]}, {urls:[turn...], username, credential}], ttl}`. TURN is present only when `TURN_URLS` and
 `TURN_SECRET` are set; the credential is `base64(HMAC-SHA1(secret, "<expiry>:<user id>"))` and expires after `TURN_TTL` seconds.
 
-### Group calls (community Group rooms, peer-to-peer mesh)
-One room per community Group, approved members only, at most `GROUP_CALL_MAX` (default 6) people, a person in one call at a time. The roster is a table;
-clients address each other by **user id**. For every pair the **higher user id sends the offer**. Client to server:
+### Group calls (community Group and group chat rooms, peer-to-peer mesh)
+One room per community Group (approved members only) and one per group chat (its members), at most `GROUP_CALL_MAX` (default 6) people, a person in one call at a time. The roster is a table;
+clients address each other by **user id**. For every pair the **higher user id sends the offer**. A community group is addressed by `group_id` (as below); a **group chat by `conversation_id`
+in the same frames and events** (`gcall.join` with `"conversation_id":N`, and every event carries `conversation_id` instead of `group_id`). A frame naming both, or neither, is ignored. A 1:1 conversation is
+not a room (`not_member`), and a group chat cannot be rung as a 1:1 call (`unavailable`). Client to server:
 
 | Frame | Meaning |
 |---|---|
@@ -259,12 +275,12 @@ clients address each other by **user id**. For every pair the **higher user id s
 | `{"type":"gcall.leave","group_id":N}` | leave |
 
 Server to client: `gcall.joined {group_id, max, participants:[{user, media}]}` (the roster, excluding you), `gcall.peer_joined {group_id, user, media}`,
-`gcall.peer_left {group_id, user_id}` (advisory), `gcall.signal {group_id, from: Mini, data}`, and `gcall.ended {group_id, reason}` with reason one of
-`not_member, full, blocked, busy, joined_elsewhere`. A block made during a call does not eject anyone.
+`gcall.peer_left {group_id, user_id}` (advisory, unless it also has `removed: true`: the person was taken out of the chat, so close your connection to them), `gcall.signal {group_id, from: Mini, data}`, and `gcall.ended {group_id, reason}` with reason one of
+`not_member, full, blocked, busy, joined_elsewhere, removed` (`removed`: you were taken out of the chat, or left it, so this tab leaves its call). A block made during a call does not eject anyone.
 
-`GET /chat/group-calls/{group_id}/` (members only, `404` otherwise) -> `{active, participants:[{user, media}], max, joinable}`; people you have a block with are not listed.
+`GET /chat/group-calls/{group_id}/` (community group members only, `404` otherwise) or `GET /chat/conversations/{id}/call/` (group chat members only) -> `{active, participants:[{user, media}], max, joinable}`; people you have a block with are not listed.
 
-**When a call starts** the other approved members get a `group_call` notification and, if online, one `gcall.started` push (see above). The starter is whoever holds the earliest slot in the
+**When a call starts** the other approved members (of a group chat: its other members) get a `group_call` notification and, if online, one `gcall.started` push (see above). The starter is whoever holds the earliest slot in the
 room and is not merely rejoining. It is bounded by `GROUP_CALL_NOTIFY_MAX` (default 1000 recipients, newest memberships first) and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (default 600: at most one
-round per group per window); members with an unread `group_call` notification for that group are skipped; blocked pairs are skipped. Nobody's mute / camera / screen state is ever sent to the server: it
+round per group or chat per window, counted separately for each room); members with an unread `group_call` notification for that room are skipped; blocked pairs are skipped. Nobody's mute / camera / screen state is ever sent to the server: it
 travels peer to peer on the call's data channel ([ADR 0009](docs/adr/0009-camera-screen-and-call-notifications.md)).
