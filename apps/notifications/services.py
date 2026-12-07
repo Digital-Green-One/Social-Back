@@ -1,5 +1,6 @@
 from django.db.models import Q
 
+from apps.core.live import push
 from apps.friends.models import Block
 
 from .models import Notification
@@ -17,7 +18,9 @@ def notify(recipient, actor, verb, post=None, comment=None, group=None):
         recipient=recipient, actor=actor, verb=verb, post=post, group=group, read=False
     ).exists():
         return None
-    return Notification.objects.create(recipient=recipient, actor=actor, verb=verb, post=post, comment=comment, group=group)
+    n = Notification.objects.create(recipient=recipient, actor=actor, verb=verb, post=post, comment=comment, group=group)
+    push([recipient.pk], {'type': 'notification'})
+    return n
 
 
 def notify_many(recipients, actor, verb, post=None):
@@ -31,4 +34,5 @@ def notify_many(recipients, actor, verb, post=None):
         ids -= set(Notification.objects.filter(recipient_id__in=ids, actor=actor, verb=verb, post=post, read=False)
                    .values_list('recipient_id', flat=True))
     Notification.objects.bulk_create([Notification(recipient_id=i, actor=actor, verb=verb, post=post) for i in ids])
+    push(ids, {'type': 'notification'})  # bulk_create sends no signals, so push explicitly
     return len(ids)
