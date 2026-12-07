@@ -148,6 +148,8 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'auth': '1000/min' if TESTING else os.environ.get('AUTH_THROTTLE', '30/min'),
         'write': '100000/min' if TESTING else os.environ.get('WRITE_THROTTLE', '120/min'),
+        # Making a group chat or adding people to one puts strangers in front of other people: slower than ordinary writes.
+        'group_chat': '100000/min' if TESTING else os.environ.get('GROUP_CHAT_THROTTLE', '30/hour'),
     },
 }
 
@@ -201,6 +203,8 @@ GROUP_CALL_STALE_SECONDS = 120      # a room member whose socket stopped pinging
 # member cannot ping a large group by starting and stopping calls. The group page banner still works for everyone.
 GROUP_CALL_NOTIFY_MAX = int(os.environ.get('GROUP_CALL_NOTIFY_MAX', '1000'))
 GROUP_CALL_NOTIFY_COOLDOWN_SECONDS = int(os.environ.get('GROUP_CALL_NOTIFY_COOLDOWN_SECONDS', '600'))
+# Group chats (Messages): people in one, creator included. Calling inside a group chat is still capped by GROUP_CALL_MAX.
+GROUP_CHAT_MAX_MEMBERS = int(os.environ.get('GROUP_CHAT_MAX_MEMBERS', '20'))
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
 
 # Logging: one line per record, request id on every line (see apps/core/observability.py).

@@ -10,3 +10,9 @@ class WriteThrottle(UserRateThrottle):
         if request.method in ('GET', 'HEAD', 'OPTIONS'):
             return True
         return super().allow_request(request, view)
+
+
+class GroupChatThrottle(UserRateThrottle):
+    """Creating a group chat and adding people to one, per user. Adding someone puts a stranger's name in front of them,
+    so this is deliberately tighter than ordinary writes (see GROUP_CHAT_THROTTLE)."""
+    scope = 'group_chat'
