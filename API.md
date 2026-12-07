@@ -225,7 +225,6 @@ or closes with code `4401` (bad/expired token, inactive user). Then it pushes (r
 | `{"type":"notification"}` | something new in my notifications: refetch the count/list |
 | `{"type":"typing","conversation_id":N,"user_id":M,"typing":true}` | the other participant is typing or stopped (never sent to the typist). Client → server: `{"type":"typing","conversation_id":N,"typing":bool}`; ignored unless you are in the conversation and not blocked; at most 1 per second per socket |
 | `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
-
 | `call.incoming` / `call.ringing` / `call.accepted` / `call.signal` / `call.ended` | audio/video call signalling, see below |
 | `{"type":"gcall.started","group_id":N,"group_name":"...","media":"audio"\|"video","starter":Mini}` | someone started a call in a group I belong to (sent instead of `notification`, which it also stands for: the unread count went up); the starter never receives it |
 
