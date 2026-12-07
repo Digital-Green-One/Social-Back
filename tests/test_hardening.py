@@ -74,3 +74,32 @@ class ReactionCountTests(Base):
         self.assertNotIn('JOIN "posts_reaction"', sql)
         self.assertNotIn('GROUP BY', outer)
 
+
+class ObservabilityTests(Base):
+    def test_health_is_public_and_reports_database(self):
+        from rest_framework.test import APIClient
+        r = APIClient().get('/api/health/')  # no credentials
+        self.assertEqual((r.status_code, r.json()), (200, {'status': 'ok', 'database': 'up'}))
+
+    def test_health_is_503_when_database_is_down(self):
+        from django.db.utils import OperationalError
+        from rest_framework.test import APIClient
+        with mock.patch('apps.core.observability.connection') as conn:
+            conn.cursor.side_effect = OperationalError('down')
+            r = APIClient().get('/api/health/')
+        self.assertEqual((r.status_code, r.json()['status']), (503, 'unavailable'))
+
+    def test_request_id_is_generated_echoed_and_logged(self):
+        from rest_framework.test import APIClient
+        c = APIClient()
+        generated = c.get('/api/health/')['X-Request-ID']
+        self.assertRegex(generated, r'^[0-9a-f]{32}$')
+        self.assertEqual(c.get('/api/health/', HTTP_X_REQUEST_ID='trace-abc-12345')['X-Request-ID'], 'trace-abc-12345')
+        # hostile ids (log injection / oversized) are replaced, never echoed
+        for bad in ('x\nFAKE LOG LINE', 'short', 'a' * 200, 'has space in it'):
+            self.assertNotEqual(c.get('/api/health/', HTTP_X_REQUEST_ID=bad)['X-Request-ID'], bad)
+        me = self.make_user('logger')
+        with self.assertLogs('apps.access', level='INFO') as cm:
+            self.client_for(me).get('/api/users/me/', HTTP_X_REQUEST_ID='trace-xyz-98765')
+        self.assertTrue(any('path=/api/users/me/' in line and 'status=200' in line and f'user={me.pk}' in line
+                            for line in cm.output), cm.output)

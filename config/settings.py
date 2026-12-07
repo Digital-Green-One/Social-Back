@@ -56,6 +56,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'apps.core.observability.RequestLogMiddleware',   # outermost: times the whole request, stamps request id
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',      # serves the admin's static files without nginx
     'corsheaders.middleware.CorsMiddleware',
@@ -170,3 +171,16 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Hubbly <no-reply@hubb
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
+
+# Logging: one line per record, request id on every line (see apps/core/observability.py).
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {'request_id': {'()': 'apps.core.observability.RequestIdFilter'}},
+    'formatters': {'plain': {'format': '%(asctime)s %(levelname)s rid=%(request_id)s %(name)s %(message)s'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'plain', 'filters': ['request_id']}},
+    'loggers': {
+        'apps': {'handlers': ['console'], 'level': 'WARNING' if TESTING else os.environ.get('LOG_LEVEL', 'INFO'), 'propagate': False},
+        'django.request': {'handlers': ['console'], 'level': 'ERROR', 'propagate': False},
+    },
+}
