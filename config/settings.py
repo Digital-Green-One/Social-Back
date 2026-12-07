@@ -34,12 +34,14 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1')
 
 INSTALLED_APPS = [
+    'daphne',   # first: makes `runserver` serve ASGI (HTTP + WebSockets) with the same command as before
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'channels',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
@@ -82,6 +84,14 @@ TEMPLATES = [{
 }]
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
+
+# Channel layer = how one process tells the process holding the recipient's WebSocket. In-memory is correct for a
+# single process (dev, tests); with several workers/containers set REDIS_URL so they share one layer.
+if os.environ.get('REDIS_URL'):
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels_redis.core.RedisChannelLayer',
+                                  'CONFIG': {'hosts': [os.environ['REDIS_URL']]}}}
+else:
+    CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 
 if os.environ.get('DB_ENGINE', 'sqlite') == 'postgres':
     DATABASES = {'default': {
