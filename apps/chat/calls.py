@@ -25,11 +25,12 @@ MEDIA = ('audio', 'video')
 @database_sync_to_async
 def call_peer(user, conversation_id):
     """The one other participant of a 1:1 conversation `user` may call, or None (not a participant, hidden by a
-    block, or not a 1:1 conversation). Same rule as the REST chat endpoints."""
-    from .models import Participant
+    block, or not a 1:1 conversation). Same rule as the REST chat endpoints. A group chat is never a 1:1 conversation,
+    even with only two people left in it: it has call *rooms*, not ringing (see groupcalls.py)."""
+    from .models import Conversation, Participant
     from .views import my_participations
 
-    if not my_participations(user).filter(conversation_id=conversation_id).exists():
+    if not my_participations(user).filter(conversation_id=conversation_id, conversation__kind=Conversation.DIRECT).exists():
         return None
     others = list(Participant.objects.filter(conversation_id=conversation_id).exclude(user=user)
                   .values_list('user_id', flat=True))

@@ -5,7 +5,6 @@ import time
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.http import Http404
 from django.db.models import Count, OuterRef, Subquery, Value
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
@@ -18,11 +17,12 @@ from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.live import jsonable, push
 from apps.core.mixins import paginate
-from apps.communities.services import approved_group_ids
 from apps.friends.services import blocked_ids, is_blocked_between
 from apps.core.pagination import NewestFirstCursor, StandardPage
 
+from .groupcalls import call_state
 from .models import Conversation, Message, Participant
+from .rooms import Room
 from .serializers import MessageInputSerializer, MessageSerializer
 
 
@@ -169,21 +169,7 @@ class IceServersView(APIView):
 
 class GroupCallStateView(APIView):
     """Is there a call going on in this community Group, and who is in it? Members only (404 otherwise). The group page
-    polls this to show a "Join" banner; we deliberately do not push a notification to every member when a call starts
-    (that fan-out is O(members) for a large group). People you have a block with are not shown, and joining a room
-    that contains one of them is refused, so `joinable` says so up front."""
+    polls this to show a "Join" banner (members are also notified when a call starts: see groupcalls.notify_call_started)."""
 
     def get(self, request, group_id):
-        if not approved_group_ids(request.user).filter(group_id=group_id).exists():
-            raise Http404
-        from .groupcalls import _roster_qs
-        rows = list(_roster_qs(group_id).select_related('user').order_by('joined_at'))
-        hidden = blocked_ids(request.user)
-        others = [r for r in rows if r.user_id != request.user.pk]
-        shown = [r for r in rows if r.user_id not in hidden]
-        return Response({
-            'active': bool(shown),
-            'participants': [{'user': MiniUserSerializer(r.user).data, 'media': r.media} for r in shown],
-            'max': settings.GROUP_CALL_MAX,
-            'joinable': len(others) + 1 <= settings.GROUP_CALL_MAX and not any(r.user_id in hidden for r in others),
-        })
+        return Response(call_state(request.user, Room('group', group_id)))

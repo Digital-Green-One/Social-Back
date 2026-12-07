@@ -31,14 +31,20 @@ def _active_user(token):
 @database_sync_to_async
 def _typing_recipients(user, conversation_id):
     """Who should be told `user` is typing in this conversation: the other participants, but only if `user` is really
-    in it and the conversation is not hidden by a block (the same rule the REST chat endpoints use)."""
+    in it and the conversation is not hidden by a block (the same rule the REST chat endpoints use). In a group chat the
+    people `user` has a block with (either way) are left out: they must not even see that this person is typing."""
+    from apps.friends.services import blocked_ids
+
     from .models import Participant
     from .views import my_participations
 
     if not my_participations(user).filter(conversation_id=conversation_id).exists():
         return []
-    return list(Participant.objects.filter(conversation_id=conversation_id).exclude(user=user)
-                .values_list('user_id', flat=True))
+    qs = Participant.objects.filter(conversation_id=conversation_id).exclude(user=user)
+    hidden = blocked_ids(user)
+    if hidden:
+        qs = qs.exclude(user_id__in=hidden)
+    return list(qs.values_list('user_id', flat=True))
 
 
 class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
@@ -48,7 +54,7 @@ class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
         server -> {"type": "message", "conversation_id", "message"}   a chat message in one of my conversations
         server -> {"type": "notification"}                            something new in my notifications
         client -> {"type": "typing", "conversation_id": N, "typing": bool}
-        server -> {"type": "typing", "conversation_id": N, "user_id": M, "typing": bool}   the other person is typing
+        server -> {"type": "typing", "conversation_id": N, "user_id": M, "name": "...", "typing": bool}   someone is typing
         client -> {"type": "ping"}  /  server -> {"type": "pong"}     keep-alive through proxies
     The token travels in a frame, not in the URL, so it never lands in access logs or browser history."""
 
@@ -99,8 +105,9 @@ class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
         if flag:
             self._last_typing = now
         for uid in await _typing_recipients(self.user, cid):
+            # `name` lets a group chat say "Amy is typing" without knowing every member; a 1:1 screen ignores it.
             await self.channel_layer.group_send(group_name(uid), {'type': 'live.event', 'event': {
-                'type': 'typing', 'conversation_id': cid, 'user_id': self.user.pk, 'typing': flag}})
+                'type': 'typing', 'conversation_id': cid, 'user_id': self.user.pk, 'name': self.mini['full_name'], 'typing': flag}})
 
     async def live_event(self, message):
         await self.send_json(message['event'])

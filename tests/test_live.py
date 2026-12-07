@@ -127,7 +127,7 @@ class TypingIndicatorTests(LiveBase):
         amy_other_tab = await self.login(self.amy)
         await amy.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': True})
         self.assertEqual(await bob.receive_json_from(),
-                         {'type': 'typing', 'conversation_id': conv, 'user_id': self.amy.pk, 'typing': True})
+                         {'type': 'typing', 'conversation_id': conv, 'user_id': self.amy.pk, 'name': 'amy', 'typing': True})
         self.assertTrue(await cat.receive_nothing(timeout=0.3))             # a stranger
         self.assertTrue(await amy.receive_nothing(timeout=0.1))             # not echoed to the typist
         self.assertTrue(await amy_other_tab.receive_nothing(timeout=0.1))   # nor to their other tabs
