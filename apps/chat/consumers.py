@@ -11,6 +11,7 @@ from apps.accounts.serializers import MiniUserSerializer
 from apps.core.live import group_name, jsonable
 
 from .calls import CallMixin
+from .groupcalls import GroupCallMixin
 
 AUTH_TIMEOUT = 5          # seconds to send the login frame after connecting
 TYPING_MIN_INTERVAL = 1.0  # seconds between "typing" frames from one socket; extra ones are dropped
@@ -40,7 +41,7 @@ def _typing_recipients(user, conversation_id):
                 .values_list('user_id', flat=True))
 
 
-class LiveConsumer(CallMixin, AsyncJsonWebsocketConsumer):
+class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
     """One socket per browser tab. Protocol (JSON frames):
         client -> {"type": "auth", "token": "<access jwt>"}          must be the first frame, within 5 s
         server -> {"type": "ready"}                                   then the server pushes events:
@@ -58,6 +59,7 @@ class LiveConsumer(CallMixin, AsyncJsonWebsocketConsumer):
 
     async def connect(self):
         self.init_calls()
+        self.init_group_calls()
         await self.accept()
         self._timers = [asyncio.get_running_loop().call_later(
             AUTH_TIMEOUT, lambda: asyncio.ensure_future(self.close(code=CLOSE_UNAUTHORIZED)) if self.user is None else None)]
@@ -79,10 +81,13 @@ class LiveConsumer(CallMixin, AsyncJsonWebsocketConsumer):
             return await self.send_json({'type': 'ready'})
         if kind == 'ping':
             await self.send_json({'type': 'pong'})
+            await self.gcall_keepalive()
         elif kind == 'typing':
             await self.relay_typing(content)
         elif isinstance(kind, str) and kind.startswith('call.'):
             await self.handle_call_frame(kind, content)
+        elif isinstance(kind, str) and kind.startswith('gcall.'):
+            await self.handle_gcall_frame(kind, content)
 
     async def relay_typing(self, content):
         cid, flag = content.get('conversation_id'), content.get('typing', True)
@@ -103,6 +108,7 @@ class LiveConsumer(CallMixin, AsyncJsonWebsocketConsumer):
     async def disconnect(self, code):
         if self.user is not None:
             await self.drop_calls_on_disconnect()
+            await self.drop_group_call_on_disconnect()
         for t in self._timers:
             t.cancel()
         if self.user is not None:

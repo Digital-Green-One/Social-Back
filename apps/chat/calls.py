@@ -87,7 +87,7 @@ class CallMixin:
         if now - self._last_invite < INVITE_MIN_INTERVAL:
             return
         self._last_invite = now
-        if any(c['role'] == 'caller' for c in self.calls.values()):
+        if self.gcall is not None or any(c['role'] == 'caller' for c in self.calls.values()):
             return await self.send_json({'type': 'call.ended', 'call_id': None, 'reason': 'busy'})
         peer_id = await call_peer(self.user, cid)
         if peer_id is None:
