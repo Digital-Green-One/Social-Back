@@ -7,10 +7,10 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.accounts.models import User
-
 from apps.core.live import group_name
 
 AUTH_TIMEOUT = 5          # seconds to send the login frame after connecting
+TYPING_MIN_INTERVAL = 1.0  # seconds between "typing" frames from one socket; extra ones are dropped
 CLOSE_UNAUTHORIZED = 4401  # the client should fetch a fresh access token, then reconnect
 
 
@@ -24,17 +24,33 @@ def _active_user(token):
     return user, int(t['exp'])
 
 
+@database_sync_to_async
+def _typing_recipients(user, conversation_id):
+    """Who should be told `user` is typing in this conversation: the other participants, but only if `user` is really
+    in it and the conversation is not hidden by a block (the same rule the REST chat endpoints use)."""
+    from .models import Participant
+    from .views import my_participations
+
+    if not my_participations(user).filter(conversation_id=conversation_id).exists():
+        return []
+    return list(Participant.objects.filter(conversation_id=conversation_id).exclude(user=user)
+                .values_list('user_id', flat=True))
+
+
 class LiveConsumer(AsyncJsonWebsocketConsumer):
     """One socket per browser tab. Protocol (JSON frames):
         client -> {"type": "auth", "token": "<access jwt>"}          must be the first frame, within 5 s
         server -> {"type": "ready"}                                   then the server pushes events:
         server -> {"type": "message", "conversation_id", "message"}   a chat message in one of my conversations
         server -> {"type": "notification"}                            something new in my notifications
+        client -> {"type": "typing", "conversation_id": N, "typing": bool}
+        server -> {"type": "typing", "conversation_id": N, "user_id": M, "typing": bool}   the other person is typing
         client -> {"type": "ping"}  /  server -> {"type": "pong"}     keep-alive through proxies
     The token travels in a frame, not in the URL, so it never lands in access logs or browser history."""
 
     user = None
     _timers = ()
+    _last_typing = 0.0
 
     async def connect(self):
         await self.accept()
@@ -57,6 +73,21 @@ class LiveConsumer(AsyncJsonWebsocketConsumer):
             return await self.send_json({'type': 'ready'})
         if kind == 'ping':
             await self.send_json({'type': 'pong'})
+        elif kind == 'typing':
+            await self.relay_typing(content)
+
+    async def relay_typing(self, content):
+        cid, flag = content.get('conversation_id'), content.get('typing', True)
+        if not isinstance(cid, int) or isinstance(cid, bool) or not isinstance(flag, bool):
+            return
+        now = time.monotonic()
+        if flag and now - self._last_typing < TYPING_MIN_INTERVAL:  # a client cannot flood its partner
+            return
+        if flag:
+            self._last_typing = now
+        for uid in await _typing_recipients(self.user, cid):
+            await self.channel_layer.group_send(group_name(uid), {'type': 'live.event', 'event': {
+                'type': 'typing', 'conversation_id': cid, 'user_id': self.user.pk, 'typing': flag}})
 
     async def live_event(self, message):
         await self.send_json(message['event'])
