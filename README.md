@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 89 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 90 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
