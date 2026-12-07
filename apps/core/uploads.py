@@ -1,9 +1,13 @@
+import io
 import os
 import uuid
 
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils.deconstruct import deconstructible
-from PIL import Image
+from PIL import Image, ImageOps
+
+Image.MAX_IMAGE_PIXELS = 50_000_000  # decompression-bomb guard (oversized images fail validation)
 
 IMAGE_EXT = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
 IMAGE_FORMATS = {'JPEG', 'PNG', 'GIF', 'WEBP'}
@@ -66,3 +70,20 @@ def validate_image_file(f):
     if classify_upload(f, allow_video=False) != 'image':
         raise ValidationError('An image is required.')
     return f
+
+
+def sanitize_image(f):
+    """Re-encode an uploaded image so camera metadata (EXIF: GPS location, device, timestamps) is NOT stored or
+    served. The orientation is applied first so photos are not rotated. Animated GIFs are kept as uploaded."""
+    img = Image.open(f)
+    fmt = img.format
+    if fmt == 'GIF':
+        f.seek(0)
+        return f
+    img = ImageOps.exif_transpose(img)
+    if fmt == 'JPEG' and img.mode not in ('RGB', 'L'):
+        img = img.convert('RGB')
+    buf = io.BytesIO()
+    params = {'quality': 88, 'optimize': True} if fmt in ('JPEG', 'WEBP') else {'optimize': True}
+    img.save(buf, fmt, **params)      # no exif= argument -> metadata dropped
+    return SimpleUploadedFile(f.name, buf.getvalue(), content_type=getattr(f, 'content_type', None))
