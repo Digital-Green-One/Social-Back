@@ -223,6 +223,7 @@ or closes with code `4401` (bad/expired token, inactive user). Then it pushes (r
 | `{"type":"message","conversation_id":N,"message":Message}` | new message in one of my conversations (also echoed to the sender's other tabs) |
 | `{"type":"read","conversation_id":N}` | I read a conversation in another tab: refresh badges |
 | `{"type":"notification"}` | something new in my notifications: refetch the count/list |
+| `{"type":"typing","conversation_id":N,"user_id":M,"typing":true}` | the other participant is typing or stopped (never sent to the typist). Client → server: `{"type":"typing","conversation_id":N,"typing":bool}`; ignored unless you are in the conversation and not blocked; at most 1 per second per socket |
 | `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
 
 Origin must be an allowed host. Delivery is best effort: clients keep a fallback poll of `GET …/messages/?after=<id>`.

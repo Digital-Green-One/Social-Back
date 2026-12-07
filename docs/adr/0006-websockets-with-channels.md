@@ -41,4 +41,8 @@ Native **WebSockets with Django Channels** (daphne as the ASGI server). One sock
 * The deployment now needs an ASGI server (daphne) and, with more than one process, Redis. `docker-compose.yml` has a
   `redis` service with a healthcheck that the API waits for.
 * Delivery is best effort and at most once per connection; the poll closes gaps. There is no per-message acknowledgement.
-* Not done yet: typing indicators, presence, and pushing the notification *content* (clients refetch the list).
+* **Typing indicator** is the one thing the client *sends* over the socket, and it is only a hint: the server checks the
+  sender is in the conversation and not blocked (the same `my_participations` rule as REST), forwards it to the other
+  participant only (never echoed), drops frames faster than 1/s per socket, and ignores malformed ones. Clients send at most
+  one every 2.5 s plus a "stopped" frame; the receiver's indicator also expires after 5 s so a closed tab cannot leave it stuck.
+* Not done yet: presence ("online"), and pushing the notification *content* (clients refetch the list).

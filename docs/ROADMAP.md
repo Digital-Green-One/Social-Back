@@ -33,7 +33,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Platform quality
 | Feature | Where |
 |---|---|
-| **Typing indicators and presence** | extra frame types on the existing socket (`apps/chat/consumers.py`, `social-web/src/lib/live.ts`); see [ADR 0006](adr/0006-websockets-with-channels.md) |
+| **Online presence** ("active now") | extra frame types on the existing socket (`apps/chat/consumers.py`, `social-web/src/lib/live.ts`); see [ADR 0006](adr/0006-websockets-with-channels.md) |
 | **Background jobs** (Celery/RQ): thumbnails, video transcoding, spam scoring, `cleanup_stories` on a schedule | new `apps/core/tasks.py`; call from `save_media` / `check_post` |
 | **Object storage + CDN** (S3, signed URLs) | `django-storages`; set `STORAGES` in `config/settings.py`; `apps/core/uploads.py::UploadTo` already randomises names |
 | **Full-text search** (measured: 109 ms at 30k posts, sequential scan; see [PERFORMANCE](PERFORMANCE.md)) | PostgreSQL `pg_trgm` GIN / `SearchVector` in `apps/core/views.py::SearchView`, `icontains` kept as the SQLite fallback |
@@ -52,7 +52,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Known limitations (honest list)
 - Throttle counters live in per-process memory; use a shared cache (Redis) with several workers.
 - `friend_ids()` loads friend IDs into Python – fine for thousands of friends, move to SQL joins/denormalised tables beyond that.
-- Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it is text-only, with no typing indicator or attachments.
+- Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators, but is text-only with no attachments.
 - Media is served by Django in the compose setup – put nginx / object storage in front for real traffic.
 - SQLite is the dev default; the CI and compose files run on PostgreSQL.
 - Deleting an account also deletes the messages it *sent* (the other person loses them).

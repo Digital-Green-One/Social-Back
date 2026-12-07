@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 99 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 103 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -105,7 +105,7 @@ DB_ENGINE=postgres DB_NAME=hubbly_bench python manage.py migrate && DB_ENGINE=po
 ```
 `bench_scale` refuses any database whose name does not contain `bench` or `scratch`.
 
-![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
+![Typing indicator](docs/screenshots/chat-typing.png) ![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
 
 ## Admin panel (`/admin/`)
 Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
