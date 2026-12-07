@@ -35,6 +35,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 |---|---|
 | **Bigger group calls and recording** | group calls are a capped mesh today ([ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md), with screen sharing, camera switching and call-started notifications in [ADR 0009](adr/0009-camera-screen-and-call-notifications.md)); beyond ~6 people use an SFU (LiveKit or mediasoup) and keep the signalling and roster on the socket. Recording needs the SFU too |
 | **Group call polish**: choose who is on the stage, share system or tab audio, a raised-hand signal, per-person volume | `social-web/src/lib/groupcalls.tsx`, `GroupCallOverlay.tsx`; state already travels peer to peer on the `ctl` channel (`src/lib/webrtc.ts`) |
+| **Group chat polish**: promote and demote admins, "only admins can post", per-member mute, an invite link, editing and deleting messages, read receipts per person; asking before someone is added (the way to close the "added without being asked" gap) | `apps/chat/services.py` (a role is one column on `Participant`; add and remove already go through one place), `social-web/src/components/GroupInfoModal.tsx`; see [ADR 0010](adr/0010-group-chats-and-calls-inside-them.md) |
 | **Incoming-call ringtone and browser notification**, call duration/history in the chat | `social-web/src/lib/calls.tsx`; Notification API + a user-gesture-unlocked audio element |
 | **Online presence** ("active now") | extra frame types on the existing socket (`apps/chat/consumers.py`, `social-web/src/lib/live.ts`); see [ADR 0006](adr/0006-websockets-with-channels.md) |
 | **Background jobs** (Celery/RQ): thumbnails, video transcoding, spam scoring, `cleanup_stories` on a schedule | new `apps/core/tasks.py`; call from `save_media` / `check_post` |
@@ -55,7 +56,8 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Known limitations (honest list)
 - Throttle counters live in per-process memory; use a shared cache (Redis) with several workers.
 - `friend_ids()` loads friend IDs into Python – fine for thousands of friends, move to SQL joins/denormalised tables beyond that.
-- Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators and 1:1 audio/video calls ([ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md)), but is text-only with no attachments.
+- Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators, 1:1 audio/video calls ([ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md)) and group chats with calls inside them ([ADR 0010](adr/0010-group-chats-and-calls-inside-them.md)), but is text-only with no attachments.
+- Someone can be put in a group chat without being asked (rate limited, notified, and one click to leave); there is no consent flow. A chat holds 20 people but a call only 6.
 - Media is served by Django in the compose setup – put nginx / object storage in front for real traffic.
 - SQLite is the dev default; the CI and compose files run on PostgreSQL.
 - Deleting an account also deletes the messages it *sent* (the other person loses them).

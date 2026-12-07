@@ -19,7 +19,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 | `communities` | groups (public/private), roles, join requests |
 | `marketplace` | listings (a listing *is* a post, so reactions/comments/shares work unchanged) |
 | `stories` | 24-hour stories + seen state |
-| `chat` | 1:1 conversations, unread counts; a message can reference a listing |
+| `chat` | 1:1 conversations and group chats (roles, history rule, system notices), unread counts; a message can reference a listing; WebSocket call signalling and call rooms ([ADR 0010](adr/0010-group-chats-and-calls-inside-them.md)) |
 | `reviews` | seller ratings, allowed only after a two-way conversation |
 | `notifications` | per-user notifications |
 | `moderation` | staff-only admin API, audit log, automatic spam filter |
@@ -56,14 +56,18 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Testing
 
-- **134 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+- **223 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
   blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
-  export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids) and
-  **marketplace trust** (reviews, listing chat, saved-listing alerts). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
+  export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids),
+  **marketplace trust** (reviews, listing chat, saved-listing alerts), **live updates** (WebSocket pushes, typing), **calls** (1:1 and group
+  signalling, call notifications) and **group chats** (roles, what newcomers can read, blocks inside a group, call rooms that belong to a chat,
+  removal from a running call). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
 - **Browser end-to-end** (`social-web/e2e/admin-and-safety.mjs`, drives headless Chrome over CDP with no extra dependencies):
   37 checks covering login, blocking, the admin report queue, user (de)activation with immediate session kill, password reset
   through the real UI, and account deletion. `social-web/e2e/marketplace-trust.mjs`: 19 checks for message-seller, the listing card in chat,
-  review gating and posting, and saved-listing alerts.
+  review gating and posting, and saved-listing alerts. `realtime-chat-and-admin-groups.mjs` (25 checks) covers live delivery and typing over the
+  socket; `calls.mjs` (54), `group-calls.mjs` (70) and `group-chats.mjs` (78) start two to four real Chrome instances with fake media and check
+  that real audio and video flow between them (see the web README for how to run them).
 - **CI**: GitHub Actions for both projects (API tests on PostgreSQL; web type-check + production build).
 
 ## Deployment
