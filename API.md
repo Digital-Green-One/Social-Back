@@ -141,7 +141,7 @@ Create group posts with `POST /posts/` + `group`.
 
 ## Notifications
 **Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, read, created_at }`
-verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop`
+verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call` (`group_call`: a member started a call in a group you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` links to it)
 | | |
 |---|---|
 | `GET /notifications/` (cursor) | Notification[] |
@@ -227,6 +227,7 @@ or closes with code `4401` (bad/expired token, inactive user). Then it pushes (r
 | `{"type":"ping"}` → `{"type":"pong"}` | keep-alive (client → server) |
 
 | `call.incoming` / `call.ringing` / `call.accepted` / `call.signal` / `call.ended` | audio/video call signalling, see below |
+| `{"type":"gcall.started","group_id":N,"group_name":"...","media":"audio"\|"video","starter":Mini}` | someone started a call in a group I belong to (sent instead of `notification`, which it also stands for: the unread count went up); the starter never receives it |
 
 Origin must be an allowed host. Delivery is best effort: clients keep a fallback poll of `GET …/messages/?after=<id>`.
 
@@ -263,3 +264,8 @@ Server to client: `gcall.joined {group_id, max, participants:[{user, media}]}` (
 `not_member, full, blocked, busy, joined_elsewhere`. A block made during a call does not eject anyone.
 
 `GET /chat/group-calls/{group_id}/` (members only, `404` otherwise) -> `{active, participants:[{user, media}], max, joinable}`; people you have a block with are not listed.
+
+**When a call starts** the other approved members get a `group_call` notification and, if online, one `gcall.started` push (see above). The starter is whoever holds the earliest slot in the
+room and is not merely rejoining. It is bounded by `GROUP_CALL_NOTIFY_MAX` (default 1000 recipients, newest memberships first) and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (default 600: at most one
+round per group per window); members with an unread `group_call` notification for that group are skipped; blocked pairs are skipped. Nobody's mute / camera / screen state is ever sent to the server: it
+travels peer to peer on the call's data channel ([ADR 0009](docs/adr/0009-camera-screen-and-call-notifications.md)).

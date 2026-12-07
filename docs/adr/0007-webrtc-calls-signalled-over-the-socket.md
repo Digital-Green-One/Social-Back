@@ -27,7 +27,7 @@ peer-to-peer WebRTC.
 * **A socket drop ends only ringing calls.** The socket is closed on purpose when its access token expires (30 min), so a long
   call must outlive it: the media is peer-to-peer and a connected call continues. It ends on an explicit hang-up (also sent over
   a WebRTC data channel, so it works while the socket is reconnecting) or when the WebRTC connection itself fails
-  (`disconnected` for more than 10 s, or `failed`). Mute and camera-off flip `track.enabled`: no renegotiation, no signalling.
+  (`disconnected` for more than 10 s, or `failed`). Mute flips `track.enabled`: no renegotiation, no signalling. (Camera on/off and screen sharing are switched differently since [ADR 0009](0009-camera-screen-and-call-notifications.md): the camera is really released, and a video slot negotiated up front lets it come back without a new offer.)
 * **ICE servers come from an endpoint** (`GET /api/chat/ice-servers/`), STUN always and TURN when configured. TURN credentials are
   minted per request and expire (coturn "use-auth-secret": username `<expiry>:<user id>`, password `base64(HMAC-SHA1(secret, username))`),
   so the shared secret never reaches the browser and a leaked credential dies after an hour.
