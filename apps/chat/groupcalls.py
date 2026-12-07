@@ -21,10 +21,12 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
-from apps.communities.models import Group
+from apps.communities.models import Group, Membership
 from apps.communities.services import approved_group_ids
 from apps.core.live import jsonable
 from apps.friends.services import blocked_ids
+from apps.notifications.models import Notification
+from apps.notifications.services import notify_many
 
 from .calls import clean_signal
 from .models import GroupCallParticipant
@@ -44,24 +46,58 @@ def _entries(rows):
             for r in rows if r.user_id in users]
 
 
+def is_call_starter(mine, roster, had_fresh_slot):
+    """True for the person whose join began the call: nobody else in the room joined before them, and they are not just
+    returning after a reconnect. (`roster` = everyone else now in the room, `mine` = this person's slot.)"""
+    return not had_fresh_slot and all((r.joined_at, r.pk) > (mine.joined_at, mine.pk) for r in roster)
+
+
 @database_sync_to_async
 def join_room(user, group_id, channel_name, media):
-    """Returns ('ok', roster_excluding_me, replaced_channel_or_None) or (refusal_reason, None, None)."""
+    """Returns ('ok', roster_excluding_me, replaced_channel_or_None, started) or (refusal_reason, None, None, False).
+    `started` is True for the person whose join began the call (see below)."""
     if not approved_group_ids(user).filter(group_id=group_id).exists():
-        return 'not_member', None, None
+        return 'not_member', None, None, False
     with transaction.atomic():
         Group.objects.select_for_update().filter(pk=group_id).first()        # serialises joins on PostgreSQL
         others = list(_roster_qs(group_id).exclude(user=user))
         if len(others) + 1 > settings.GROUP_CALL_MAX:
-            return 'full', None, None
+            return 'full', None, None, False
         if blocked_ids(user) & {r.user_id for r in others}:
-            return 'blocked', None, None
-        previous = GroupCallParticipant.objects.filter(group_id=group_id, user=user).values_list('channel_name', flat=True).first()
-        GroupCallParticipant.objects.update_or_create(                       # 1) save my own row first
+            return 'blocked', None, None, False
+        mine_before = GroupCallParticipant.objects.filter(group_id=group_id, user=user).first()
+        previous = mine_before.channel_name if mine_before else None
+        had_fresh_slot = bool(mine_before and mine_before.last_seen >= timezone.now() - timedelta(seconds=settings.GROUP_CALL_STALE_SECONDS))
+        mine, _ = GroupCallParticipant.objects.update_or_create(              # 1) save my own row first
             group_id=group_id, user=user,
             defaults={'channel_name': channel_name, 'media': media, 'last_seen': timezone.now()})
         roster = list(_roster_qs(group_id).exclude(user=user))               # 2) then read the roster
-    return 'ok', _entries(roster), (previous if previous and previous != channel_name else None)
+    # Who started the call? The person whose slot is the EARLIEST of everyone now in the room, and who is not just
+    # coming back after a reconnect. Counting "was the roster empty" is not enough: two people joining at the same
+    # moment can each see the other and neither would count as the starter (nobody would be notified); the earliest
+    # slot is the same answer for both of them, so exactly one of them notifies.
+    started = is_call_starter(mine, roster, had_fresh_slot)
+    return 'ok', _entries(roster), (previous if previous and previous != channel_name else None), started
+
+
+@database_sync_to_async
+def notify_call_started(user, group_id, media, mini):
+    """Tell the group's members a call has started: a bell notification for each, plus one live event so people who are
+    online get a "Join" prompt. Bounded (see settings): at most GROUP_CALL_NOTIFY_MAX members, and not again within
+    GROUP_CALL_NOTIFY_COOLDOWN_SECONDS of the last time for this group, so starting and stopping cannot be used to ping everyone.
+    Members who already have an unread "call" notification for this group are skipped rather than piled onto."""
+    group = Group.objects.filter(pk=group_id).first()
+    if group is None:
+        return 0
+    cooldown = timezone.now() - timedelta(seconds=settings.GROUP_CALL_NOTIFY_COOLDOWN_SECONDS)
+    if Notification.objects.filter(verb='group_call', group_id=group_id, created_at__gte=cooldown).exists():
+        return 0
+    members = list(Membership.objects.filter(group_id=group_id, status=Membership.APPROVED).exclude(user=user)
+                   .order_by('-id').values_list('user_id', flat=True)[:settings.GROUP_CALL_NOTIFY_MAX])
+    unread = set(Notification.objects.filter(verb='group_call', group_id=group_id, read=False, recipient_id__in=members)
+                 .values_list('recipient_id', flat=True))
+    return notify_many([m for m in members if m not in unread], user, 'group_call', group=group,
+                       event={'type': 'gcall.started', 'group_id': group_id, 'group_name': group.name, 'media': media, 'starter': mini})
 
 
 @database_sync_to_async
@@ -103,7 +139,7 @@ class GroupCallMixin:
             return await self.send_json({'type': 'gcall.ended', 'group_id': gid, 'reason': 'busy'})
         if any(c['role'] == 'caller' or c['state'] == 'active' for c in self.calls.values()):
             return await self.send_json({'type': 'gcall.ended', 'group_id': gid, 'reason': 'busy'})
-        status, roster, replaced = await join_room(self.user, gid, self.channel_name, media)
+        status, roster, replaced, started = await join_room(self.user, gid, self.channel_name, media)
         if status != 'ok':
             return await self.send_json({'type': 'gcall.ended', 'group_id': gid, 'reason': status})
         if replaced:                                                       # same person joined from another tab: that tab leaves
@@ -114,6 +150,8 @@ class GroupCallMixin:
         for r in roster:                                                   # 3) tell everyone who was already there
             await self.channel_layer.send(r['channel'], {'type': 'live.gcall_peer_joined', 'group_id': gid, 'user_id': self.user.pk,
                                                          'user': self.mini, 'media': media, 'channel': self.channel_name})
+        if started:                                                        # after the joiner has been answered: never delay a join for this
+            await notify_call_started(self.user, gid, media, self.mini)
 
     async def gcall_leave(self, gid):
         if self.gcall is None or self.gcall['group_id'] != gid:

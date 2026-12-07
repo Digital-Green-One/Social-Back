@@ -9,6 +9,7 @@ from django.test import override_settings
 from django.utils import timezone
 
 from apps.chat.models import GroupCallParticipant
+from apps.notifications.models import Notification
 
 from .test_live import LiveBase, make, rest
 
@@ -29,12 +30,18 @@ class GroupCallBase(LiveBase):
         await comm.send_json_to({'type': 'gcall.join', 'group_id': gid or self.gid, 'media': media})
         return await comm.receive_json_from()
 
+    async def settle(self):
+        """The server tells members about a new call AFTER it has answered the joiner (a join is never delayed by it), so
+        a test must give it a moment to finish before looking at the database or changing settings."""
+        await asyncio.sleep(0.4)
+
     async def drain(self, *comms, timeout=0.15):
         for c in comms:
             while not await c.receive_nothing(timeout=timeout):
                 await c.receive_output()
 
 
+@override_settings(GROUP_CALL_NOTIFY_MAX=0)      # these tests are about the room; notifications have their own class below
 class GroupCallRulesTests(GroupCallBase):
     async def test_members_join_and_see_the_roster_and_everyone_is_told(self):
         amy, bob, cat = await self.login(self.amy), await self.login(self.bob), await self.login(self.cat)
@@ -85,6 +92,7 @@ class GroupCallRulesTests(GroupCallBase):
         self.assertEqual(([p['user']['username'] for p in d['participants']], d['joinable']), (['amy'], False))
 
 
+@override_settings(GROUP_CALL_NOTIFY_MAX=0)
 class GroupCallRelayTests(GroupCallBase):
     async def room(self):
         amy, bob, cat = await self.login(self.amy), await self.login(self.bob), await self.login(self.cat)
@@ -200,3 +208,125 @@ class GroupCallRelayTests(GroupCallBase):
         await self.join(amy)
         await amy.send_json_to({'type': 'call.invite', 'conversation_id': conv, 'media': 'audio'})
         self.assertEqual((await amy.receive_json_from())['reason'], 'busy')
+
+
+def group_call_notifications(**filters):
+    return Notification.objects.filter(verb='group_call', **filters)
+
+
+class GroupCallStartedNotificationTests(GroupCallBase):
+    """When a call starts the group's members are told: a bell notification each, plus a live prompt for those online.
+    Bounded and rate-limited so a member cannot ping a big group."""
+
+    async def test_starting_a_call_notifies_the_other_members_only(self):
+        pending = await sync_to_async(self._group)('private', members=[self.dan])           # dan's request there is only pending
+        private = pending
+        amy = await self.login(self.amy)
+        await self.join(amy, 'video')
+        await self.settle()
+        got = await sync_to_async(lambda: sorted(group_call_notifications(group_id=self.gid).values_list('recipient__username', flat=True)))()
+        self.assertEqual(got, ['bob', 'cat'])                                                # not amy (starter), not dan (not a member)
+        n = await sync_to_async(lambda: [(x.actor.username, x.message, x.group_id, x.read)
+                                         for x in group_call_notifications(recipient=self.bob).select_related('actor', 'group')])()
+        self.assertEqual(n, [('amy', 'amy started a call in public club', self.gid, False)])      # (test users have no display name)
+        self.assertEqual(await sync_to_async(lambda: group_call_notifications(group_id=private).count())(), 0)
+
+    async def test_online_members_get_a_live_prompt_and_the_starter_does_not(self):
+        amy, bob = await self.login(self.amy), await self.login(self.bob)
+        await self.join(amy, 'video')
+        ev = await bob.receive_json_from()
+        self.assertEqual((ev['type'], ev['group_id'], ev['group_name'], ev['media'], ev['starter']['username']),
+                         ('gcall.started', self.gid, 'public club', 'video', 'amy'))
+        self.assertTrue(await amy.receive_nothing(timeout=0.3))
+
+    async def test_people_with_a_block_against_the_starter_are_not_told(self):
+        await sync_to_async(lambda: rest(self.cat).post('/api/users/amy/block/'))()
+        amy = await self.login(self.amy)
+        await self.join(amy)
+        await self.settle()
+        self.assertEqual(await sync_to_async(lambda: list(group_call_notifications().values_list('recipient__username', flat=True)))(), ['bob'])
+
+    async def test_joining_a_call_already_going_or_rejoining_does_not_notify_again(self):
+        with override_settings(GROUP_CALL_NOTIFY_COOLDOWN_SECONDS=0):                       # so only the "who started" logic is under test
+            amy, bob = await self.login(self.amy), await self.login(self.bob)
+            await self.join(amy)
+            await self.settle()
+            self.assertEqual(await sync_to_async(group_call_notifications().count)(), 2)
+            await sync_to_async(lambda: Notification.objects.all().update(read=True))()    # so unread de-duplication cannot hide a bug
+            await self.join(bob)                                                            # joins a call that is going: not a start
+            await self.settle()
+            amy2 = await self.login(self.amy)
+            await self.join(amy2)                                                           # amy's socket was replaced within seconds: a reconnect
+            await self.settle()
+            self.assertEqual(await sync_to_async(group_call_notifications().count)(), 2)
+
+    async def test_a_second_call_soon_after_is_rate_limited_but_allowed_later(self):
+        amy = await self.login(self.amy)
+        await self.join(amy)
+        await self.settle()
+        await amy.send_json_to({'type': 'gcall.leave', 'group_id': self.gid})
+        await sync_to_async(lambda: Notification.objects.all().update(read=True))()
+        await self.join(amy)                                                                # a new call, but inside the cooldown
+        await self.settle()
+        self.assertEqual(await sync_to_async(group_call_notifications().count)(), 2)
+        await amy.send_json_to({'type': 'gcall.leave', 'group_id': self.gid})
+        with override_settings(GROUP_CALL_NOTIFY_COOLDOWN_SECONDS=0):
+            await self.join(amy)
+            await self.settle()
+        self.assertEqual(await sync_to_async(group_call_notifications().count)(), 4)
+
+    async def test_unread_call_notifications_are_not_piled_up(self):
+        with override_settings(GROUP_CALL_NOTIFY_COOLDOWN_SECONDS=0):
+            amy, bob = await self.login(self.amy), await self.login(self.bob)
+            await self.join(amy)
+            await self.settle()
+            await amy.send_json_to({'type': 'gcall.leave', 'group_id': self.gid})
+            await self.join(bob)                                                            # a new call by someone else; all earlier ones unread
+            await self.settle()
+        self.assertEqual(await sync_to_async(lambda: group_call_notifications(recipient=self.cat).count())(), 1)
+
+    @override_settings(GROUP_CALL_NOTIFY_MAX=1)
+    async def test_a_big_group_is_bounded_to_the_newest_members(self):
+        amy = await self.login(self.amy)
+        await self.join(amy)
+        await self.settle()
+        self.assertEqual(await sync_to_async(lambda: list(group_call_notifications().values_list('recipient__username', flat=True)))(), ['cat'])
+
+    async def test_two_people_starting_at_the_same_moment_notify_once(self):
+        amy, bob = await self.login(self.amy), await self.login(self.bob)
+        await asyncio.gather(amy.send_json_to({'type': 'gcall.join', 'group_id': self.gid, 'media': 'audio'}),
+                             bob.send_json_to({'type': 'gcall.join', 'group_id': self.gid, 'media': 'audio'}))
+        await self.drain(amy, bob, timeout=0.5)
+        await self.settle()
+        actors = await sync_to_async(lambda: set(group_call_notifications().values_list('actor__username', flat=True)))()
+        total = await sync_to_async(group_call_notifications().count)()
+        self.assertEqual((len(actors), total), (1, 2))        # one starter, two other members told: not zero, not both
+
+    def test_the_starter_rule_when_two_people_each_see_the_other_in_the_room(self):
+        """The real race (two server processes, both saved their slot before either read the roster) cannot be interleaved on
+        SQLite, so the rule is tested directly: exactly one of the two is the starter, whichever way round they read."""
+        from types import SimpleNamespace as Slot
+        from apps.chat.groupcalls import is_call_starter
+        t0 = timezone.now()
+        first, second = Slot(joined_at=t0, pk=1), Slot(joined_at=t0 + timedelta(milliseconds=5), pk=2)
+        self.assertTrue(is_call_starter(first, [second], False))        # the earlier slot starts the call even though it sees the other
+        self.assertFalse(is_call_starter(second, [first], False))
+        self.assertTrue(is_call_starter(first, [], False))              # alone
+        self.assertFalse(is_call_starter(first, [], True))              # returning after a reconnect is not a start
+        same = Slot(joined_at=t0, pk=3)
+        self.assertEqual((is_call_starter(first, [same], False), is_call_starter(same, [first], False)), (True, False))   # tie -> lower id
+
+    async def test_the_notification_list_shows_where_and_costs_no_extra_queries(self):
+        amy = await self.login(self.amy)
+        await self.join(amy)
+        await self.settle()
+        def listing():
+            c = rest(self.bob)
+            from django.db import connection
+            from django.test.utils import CaptureQueriesContext
+            with CaptureQueriesContext(connection) as q:
+                r = c.get('/api/notifications/')
+            return r.data['results'], len(q)
+        results, queries = await sync_to_async(listing)()
+        self.assertEqual((results[0]['message'], results[0]['group_id']), ('amy started a call in public club', self.gid))
+        self.assertLessEqual(queries, 4)

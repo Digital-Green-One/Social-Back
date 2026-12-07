@@ -196,6 +196,11 @@ TURN_TTL = int(os.environ.get('TURN_TTL', '3600'))   # seconds a credential stay
 # Six is a sensible ceiling for ordinary laptops and home uplinks; beyond that you need an SFU (see docs/adr/0008).
 GROUP_CALL_MAX = int(os.environ.get('GROUP_CALL_MAX', '6'))
 GROUP_CALL_STALE_SECONDS = 120      # a room member whose socket stopped pinging this long ago is treated as gone
+# When a call starts, members are notified (bell + a live prompt for those online). That is one row per member, so it is
+# bounded: at most GROUP_CALL_NOTIFY_MAX members (newest memberships first) and at most once per cooldown per group, so a
+# member cannot ping a large group by starting and stopping calls. The group page banner still works for everyone.
+GROUP_CALL_NOTIFY_MAX = int(os.environ.get('GROUP_CALL_NOTIFY_MAX', '1000'))
+GROUP_CALL_NOTIFY_COOLDOWN_SECONDS = int(os.environ.get('GROUP_CALL_NOTIFY_COOLDOWN_SECONDS', '600'))
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
 
 # Logging: one line per record, request id on every line (see apps/core/observability.py).
