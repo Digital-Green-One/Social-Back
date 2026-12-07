@@ -58,6 +58,10 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | L-05 | Real-life call situations behave: busy, both calling at once, caller cancels, no answer (leaves a missed-call note), declined, answered on another tab, camera/microphone blocked, connection lost | M | state machine in `social-web/src/lib/calls.tsx`; each case is a browser test |
 | L-06 | Calls connect for most networks (STUN) and, with a TURN relay, for the rest; TURN credentials expire and the secret never reaches the browser | S | `IceServersTests`. **TURN relay itself is not tested end-to-end** (see ADR 0007) |
 
+| L-07 | Members of a community Group can hold a **group audio/video call** (up to 6 by default), see who is in it before joining, and leave and rejoin | M | [ADR 0008](adr/0008-group-calls-peer-to-peer-mesh.md); `tests/test_group_calls.py` (15); `e2e/group-calls.mjs` (4 browsers, live media on every connection) |
+| L-08 | Only approved members can join; nobody can be put in a room with someone they have a block with; a full room refuses | M | refusal tests; browser test over the live socket |
+| L-09 | The room stays correct under timing problems: simultaneous joins, a dropped and re-established socket, the same person on two tabs, a stale socket closing late, a crashed server | M | the stale-socket and ghost tests; the browser test drops a member's live socket mid-call and then joins a fourth person |
+
 ### Safety and moderation
 | ID | Requirement | P | Evidence |
 |---|---|---|---|
@@ -107,7 +111,7 @@ Numbers are **measured**, on PostgreSQL 16 with 30,000 posts, 39,000 comments, 6
 
 ## 6. Out of scope (on purpose)
 
-Payments and escrow, group calls and screen sharing, online presence, video transcoding, a recommendation algorithm, native mobile apps.
+Payments and escrow, calls larger than the mesh cap (needs an SFU), screen sharing, online presence, video transcoding, a recommendation algorithm, native mobile apps.
 Each has a place in the [ROADMAP](ROADMAP.md); none is needed to prove the core problem is solved.
 
 ## 7. Assumptions I made (change these if they are wrong)

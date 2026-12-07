@@ -56,7 +56,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Testing
 
-- **119 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+- **134 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
   blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
   export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids) and
   **marketplace trust** (reviews, listing chat, saved-listing alerts). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
