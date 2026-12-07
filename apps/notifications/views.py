@@ -12,7 +12,7 @@ from .serializers import NotificationSerializer
 
 class NotificationList(APIView):
     def get(self, request):
-        qs = Notification.objects.filter(recipient=request.user).select_related('actor')
+        qs = Notification.objects.filter(recipient=request.user).select_related('actor', 'group')
         return paginate(self, request, qs, NewestFirstCursor, NotificationSerializer)
 
 

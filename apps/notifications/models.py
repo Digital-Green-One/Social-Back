@@ -15,6 +15,7 @@ class Notification(models.Model):
         'review': 'left you a review',
         'listing_sold': 'sold a listing you saved',
         'price_drop': 'lowered the price of a listing you saved',
+        'group_call': 'started a call in',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -31,4 +32,6 @@ class Notification(models.Model):
 
     @property
     def message(self):
-        return f'{self.actor.full_name} {self.VERBS[self.verb]}'
+        text = f'{self.actor.full_name} {self.VERBS[self.verb]}'
+        # "Alice started a call in Gadget Talk": the verb alone would not say where.
+        return f'{text} {self.group.name}' if self.verb == 'group_call' and self.group_id else text
