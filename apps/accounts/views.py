@@ -260,7 +260,7 @@ class AccountExportView(APIView):
             'friends': list(User.objects.filter(pk__in=friend_services.friend_ids(u)).values_list('username', flat=True)),
             'blocked': list(User.objects.filter(blocks_received__blocker=u).values_list('username', flat=True)),
             'groups': list(Membership.objects.filter(user=u).values('group__name', 'role', 'status')),
-            'messages_sent': list(Message.objects.filter(sender=u).values('conversation_id', 'content', 'created_at')),
+            'messages_sent': list(Message.objects.filter(sender=u, kind=Message.TEXT).values('conversation_id', 'content', 'created_at')),
         }
         resp = Response(data)
         resp['Content-Disposition'] = f'attachment; filename="hubbly-data-{u.username}.json"'

@@ -11,7 +11,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ['id', 'conversation', 'sender', 'content', 'about', 'created_at']
+        fields = ['id', 'conversation', 'kind', 'sender', 'content', 'about', 'created_at']
         read_only_fields = fields
 
     def get_about(self, obj):
