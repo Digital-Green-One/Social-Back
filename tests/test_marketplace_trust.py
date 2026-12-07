@@ -162,3 +162,36 @@ class ListingChatTests(TrustBase):
             self.send(post_id=self.sell()['id'])
         self.assertEqual(n_queries(), few)
 
+
+class SavedListingAlertTests(TrustBase):
+    def setUp(self):
+        super().setUp()
+        self.listing = self.sell(price='100')
+        self.url = f'/api/marketplace/listings/{self.listing["id"]}/'
+        self.cb.post(f'/api/posts/{self.listing["id"]}/save/')                  # buyer saved it
+
+    def alerts(self, user, verb):
+        return Notification.objects.filter(recipient=user, verb=verb, post_id=self.listing['id']).count()
+
+    def test_price_drop_notifies_savers_only(self):
+        self.cs.patch(self.url, {'price': '80'}, format='json')
+        self.assertEqual((self.alerts(self.buyer, 'price_drop'), self.alerts(self.other, 'price_drop'),
+                          self.alerts(self.seller, 'price_drop')), (1, 0, 0))
+        n = self.cb.get('/api/notifications/').data['results'][0]
+        self.assertEqual((n['verb'], n['post_id'], n['message']), ('price_drop', self.listing['id'], 'Seller lowered the price of a listing you saved'))
+
+    def test_price_increase_or_unrelated_edit_is_silent(self):
+        self.cs.patch(self.url, {'price': '150'}, format='json')
+        self.cs.patch(self.url, {'location': 'York', 'description': 'new'}, format='json')
+        self.assertEqual(Notification.objects.filter(recipient=self.buyer).count(), 0)
+
+    def test_marking_sold_notifies_once_and_drop_after_sold_is_silent(self):
+        self.cs.patch(self.url, {'status': 'sold'}, format='json')
+        self.cs.patch(self.url, {'status': 'sold'}, format='json')              # no transition -> no repeat
+        self.cs.patch(self.url, {'price': '10'}, format='json')                 # sold items don't advertise price drops
+        self.assertEqual((self.alerts(self.buyer, 'listing_sold'), self.alerts(self.buyer, 'price_drop')), (1, 0))
+
+    def test_blocked_saver_is_not_notified(self):
+        self.cs.post('/api/users/buyer/block/')
+        self.cs.patch(self.url, {'status': 'sold'}, format='json')
+        self.assertEqual(Notification.objects.filter(recipient=self.buyer).count(), 0)

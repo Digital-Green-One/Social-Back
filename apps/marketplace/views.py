@@ -12,7 +12,8 @@ from rest_framework.views import APIView
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
 from apps.moderation.spam import check_post
-from apps.posts.models import Post
+from apps.notifications.services import notify_many
+from apps.posts.models import Post, SavedPost
 from apps.posts.selectors import annotate_posts, visible_posts
 from apps.posts.serializers import PostSerializer
 from apps.posts.views import save_media, serialize_post, validate_uploads
@@ -97,12 +98,19 @@ class ListingDetailView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         listing = post.listing
+        was_status, was_price = listing.status, listing.price
         for f in ('title', 'price', 'category', 'condition', 'location', 'status'):
             if f in d:
                 setattr(listing, f, d[f].strip() if isinstance(d[f], str) else d[f])
         if not listing.title:
             raise serializers.ValidationError({'title': ['Title is required.']})
         listing.save()
+        # Tell everyone who saved this listing what they most want to know: it sold, or it got cheaper.
+        savers = SavedPost.objects.filter(post=post).values_list('user_id', flat=True)
+        if was_status == Listing.AVAILABLE and listing.status == Listing.SOLD:
+            notify_many(savers, request.user, 'listing_sold', post=post)
+        elif listing.status == Listing.AVAILABLE and listing.price < was_price:
+            notify_many(savers, request.user, 'price_drop', post=post)
         if 'description' in d:
             post.content = d['description'].strip()
             post.edited_at = timezone.now()
