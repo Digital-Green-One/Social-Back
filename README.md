@@ -1,7 +1,7 @@
 # Hubbly API – Django REST Framework
 
 REST backend for a Facebook-style social network: profiles, friends, posts with media, reactions, threaded comments,
-shares, saved posts, privacy, groups, marketplace listings with discussion, 24-hour stories, 1:1 chat and notifications.
+shares, saved posts, privacy, groups, marketplace listings with discussion, 24-hour stories, 1:1 and group chat, audio/video calls and notifications.
 The endpoint contract is in [API.md](API.md). The matching frontend lives in the sibling project `social-web` (Next.js).
 
 **Stack:** Python 3.10+ · Django 5.2 · DRF 3.18 · SimpleJWT (rotating + blacklisted refresh tokens) · Pillow · WhiteNoise · SQLite in dev, PostgreSQL in Docker/CI
@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 134 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 223 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -60,14 +60,15 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - **Pagination**: cursor-based for feeds/comments/messages/notifications (stable while new items arrive), page-number elsewhere.
   Media URLs in responses are relative (`/media/...`) so they work behind the Next.js proxy.
 - **Calls**: 1:1 audio/video over WebRTC, signalled on the same socket ([ADR 0007](docs/adr/0007-webrtc-calls-signalled-over-the-socket.md)). Needs HTTPS (or localhost) for the camera/microphone. Config: `STUN_URLS` (default: a public STUN server), `TURN_URLS` + `TURN_SECRET` (+ `TURN_TTL`) for a relay; `docker-compose.turn.yml` runs coturn.
-- **Group calls**: a call room per community Group (members only), peer-to-peer mesh, capped at `GROUP_CALL_MAX` (default 6); see [ADR 0008](docs/adr/0008-group-calls-peer-to-peer-mesh.md). Adds a table: run `manage.py migrate`.
-- **In calls** (1:1 and group): see who is muted, turn the camera on after joining audio-only (and off again, which releases it), share your screen; none of it renegotiates the connection. When someone starts a group call the other members get a notification and a "Join" prompt, bounded and rate-limited ([ADR 0009](docs/adr/0009-camera-screen-and-call-notifications.md)). Adds a notification verb: run `manage.py migrate`.
+- **Group calls**: a call room per community Group (members only) and, since group chats, per group chat; a peer-to-peer mesh capped at `GROUP_CALL_MAX` (default 6); see [ADR 0008](docs/adr/0008-group-calls-peer-to-peer-mesh.md). Adds a table: run `manage.py migrate`.
+- **Group chats** in Messages: a named chat with up to `GROUP_CHAT_MAX_MEMBERS` (default 20) people, messages that show who wrote them, "Amy is typing", an admin who adds, removes and renames (anyone can leave; the longest-standing member takes over when the admin goes), people added later read only what comes after, a block hides that person instead of dissolving the chat, and calls inside the chat with a "call started" notification. Creating chats and adding people is rate limited (`GROUP_CHAT_THROTTLE`, default 30/hour). Reasoning and limits: [ADR 0010](docs/adr/0010-group-chats-and-calls-inside-them.md). **Adds three migrations (`chat.0004` and `0005`, `notifications.0004`): run `manage.py migrate`**; until then the chat and notification endpoints fail.
+- **In calls** (1:1, community group and group chat): see who is muted, turn the camera on after joining audio-only (and off again, which releases it), share your screen; none of it renegotiates the connection. When someone starts a group call the other members get a notification and a "Join" prompt, bounded and rate-limited ([ADR 0009](docs/adr/0009-camera-screen-and-call-notifications.md)). Adds a notification verb: run `manage.py migrate`.
 - **Chat/notifications** are pushed over a WebSocket (`/ws/`, Django Channels; see [ADR 0006](docs/adr/0006-websockets-with-channels.md)). Sending is still REST. If the socket is down the client falls back to polling. Redis is only needed with more than one process (`REDIS_URL`).
 
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
-`REDIS_URL` (shared live-push layer when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often).
+`REDIS_URL` (shared live-push layer when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user).
 
 ## Production checklist
 - `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
@@ -100,7 +101,7 @@ CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and th
 |---|---|
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Problem, stakeholders, functional and non-functional requirements with IDs, risks and abuse cases, assumptions, traceability to code and tests |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the pieces fit |
-| [docs/adr/](docs/adr) | Nine decision records (one visibility function, subqueries over join aggregates, canonical friendships, verified-interaction reviews, listing-is-a-post, WebSockets with Channels, WebRTC calls, mesh group calls, camera/screen switching and call-started notifications) |
+| [docs/adr/](docs/adr) | Ten decision records (one visibility function, subqueries over join aggregates, canonical friendships, verified-interaction reviews, listing-is-a-post, WebSockets with Channels, WebRTC calls, mesh group calls, camera/screen switching and call-started notifications, group chats and the call rooms inside them) |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Measured at 30k posts on PostgreSQL: a profiled bug that made explore 11x faster, and what is still slow |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Where to add features and the real-world problem each solves |
 
@@ -109,7 +110,7 @@ DB_ENGINE=postgres DB_NAME=hubbly_bench python manage.py migrate && DB_ENGINE=po
 ```
 `bench_scale` refuses any database whose name does not contain `bench` or `scratch`.
 
-![Group call](docs/screenshots/group-call-4-people.png) ![Group call with a shared screen](docs/screenshots/group-call-screen-share.png) ![Call started prompt](docs/screenshots/group-call-invite.png) ![Video call](docs/screenshots/call-video.png) ![Audio call](docs/screenshots/call-audio.png) ![Screen share](docs/screenshots/call-screen-share.png) ![Typing indicator](docs/screenshots/chat-typing.png) ![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
+![Group chat](docs/screenshots/group-chat-thread.png) ![New group](docs/screenshots/group-chat-new.png) ![Group info](docs/screenshots/group-chat-info.png) ![Call started in a chat](docs/screenshots/group-chat-invite.png) ![Call in a group chat](docs/screenshots/group-chat-call.png) ![Group call](docs/screenshots/group-call-4-people.png) ![Group call with a shared screen](docs/screenshots/group-call-screen-share.png) ![Call started prompt](docs/screenshots/group-call-invite.png) ![Video call](docs/screenshots/call-video.png) ![Audio call](docs/screenshots/call-audio.png) ![Screen share](docs/screenshots/call-screen-share.png) ![Typing indicator](docs/screenshots/chat-typing.png) ![Chat about a listing](docs/screenshots/trust-chat-listing.png) ![Seller reviews](docs/screenshots/trust-reviews.png)
 
 ## Admin panel (`/admin/`)
 Log in with a superuser (`manage.py createsuperuser`). Users (search, filter, deactivate), posts (with media preview, counts, "hide" action),
