@@ -88,6 +88,18 @@ class CallTests(LiveBase):
         self.assertEqual(await amy.receive_json_from(), {'type': 'call.ended', 'call_id': cid, 'reason': 'declined'})
         self.assertEqual((await bob2.receive_json_from())['reason'], 'handled_elsewhere')
 
+    async def test_busy_reason_is_passed_but_free_text_is_not(self):
+        conv, cid, amy, bob1, bob2, cat = await self.ring()
+        await bob1.receive_json_from(); await bob2.receive_json_from()
+        await bob1.send_json_to({'type': 'call.reject', 'call_id': cid, 'reason': 'busy'})
+        self.assertEqual((await amy.receive_json_from())['reason'], 'busy')
+        with mock.patch('apps.chat.calls.INVITE_MIN_INTERVAL', 0):
+            await amy.send_json_to({'type': 'call.invite', 'conversation_id': conv, 'media': 'audio'})
+            cid2 = (await amy.receive_json_from())['call_id']
+            await bob1.receive_json_from(); await bob2.receive_json_from()
+            await bob2.send_json_to({'type': 'call.reject', 'call_id': cid2, 'reason': '<script>alert(1)</script>'})
+        self.assertEqual((await amy.receive_json_from())['reason'], 'declined')
+
     async def test_caller_cancel_stops_ringing_everywhere(self):
         conv, cid, amy, bob1, bob2, cat = await self.ring()
         await bob1.receive_json_from(); await bob2.receive_json_from()

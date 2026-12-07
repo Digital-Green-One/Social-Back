@@ -73,7 +73,7 @@ class CallMixin:
         if kind == 'call.accept':
             await self.call_accept(cid)
         elif kind == 'call.reject':
-            await self.call_reject(cid)
+            await self.call_reject(cid, content.get('reason'))
         elif kind == 'call.signal':
             await self.call_signal(cid, content.get('data'))
         elif kind == 'call.end':
@@ -108,11 +108,12 @@ class CallMixin:
         await self.channel_layer.send(p['caller_channel'], {'type': 'live.call_accepted', 'call_id': cid, 'channel': self.channel_name})
         await self._call_taken(cid, 'answered_elsewhere')
 
-    async def call_reject(self, cid):
+    async def call_reject(self, cid, reason=None):
         p = self.pending.pop(cid, None)
         if p is None:
             return
-        await self.channel_layer.send(p['caller_channel'], {'type': 'live.call_ended', 'call_id': cid, 'channel': self.channel_name, 'reason': 'declined'})
+        reason = reason if reason in ('declined', 'busy') else 'declined'   # a fixed vocabulary, never client text
+        await self.channel_layer.send(p['caller_channel'], {'type': 'live.call_ended', 'call_id': cid, 'channel': self.channel_name, 'reason': reason})
         await self._call_taken(cid, 'handled_elsewhere')
 
     async def call_signal(self, cid, data):
