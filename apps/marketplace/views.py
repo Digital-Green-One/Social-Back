@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
+from apps.moderation.spam import check_post
 from apps.posts.models import Post
 from apps.posts.selectors import annotate_posts, visible_posts
 from apps.posts.serializers import PostSerializer
@@ -63,6 +64,7 @@ class ListingListCreateView(APIView):
         Listing.objects.create(post=post, title=d['title'], price=d['price'], category=d['category'],
                                condition=d['condition'], location=d['location'].strip())
         save_media(post, files, kinds)
+        check_post(post)
         return Response(serialize_post(request, post.pk), status=201)
 
 

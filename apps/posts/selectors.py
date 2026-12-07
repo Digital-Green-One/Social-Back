@@ -5,7 +5,7 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
 from apps.communities.services import approved_group_ids
-from apps.friends.services import friend_ids
+from apps.friends.services import blocked_ids, friend_ids
 
 from .models import REACTION_TYPES, Comment, Post, Reaction, SavedPost
 
@@ -19,7 +19,9 @@ def visible_posts(user):
         Q(privacy=Post.PUBLIC) | (Q(privacy=Post.FRIENDS) & Q(author_id__in=friends))
     )
     in_group = Q(group__isnull=False) & (Q(group__privacy='public') | Q(group_id__in=my_groups))
-    return Post.objects.filter(own | personal | in_group)
+    qs = Post.objects.filter(own | personal | in_group).exclude(Q(is_hidden=True) & ~Q(author=user))
+    blocked = blocked_ids(user)
+    return qs.exclude(author_id__in=blocked) if blocked else qs
 
 
 def annotate_posts(qs, user):

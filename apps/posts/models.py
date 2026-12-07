@@ -22,6 +22,8 @@ class Post(models.Model):
     shared_post = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='shares')
     created_at = models.DateTimeField(auto_now_add=True)
     edited_at = models.DateTimeField(null=True, blank=True)
+    # Moderation: a hidden post is visible to its author only (works for group posts too).
+    is_hidden = models.BooleanField(default=False)
 
     class Meta:
         indexes = [
@@ -83,12 +85,17 @@ class SavedPost(models.Model):
 
 class Report(models.Model):
     REASONS = ['spam', 'abuse', 'nudity', 'violence', 'false_info', 'other']
-    reporter = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    RESOLUTIONS = ['dismissed', 'post_hidden', 'post_deleted', 'author_deactivated']
+    # reporter is NULL for reports raised automatically by the spam filter
+    reporter = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='reports')
     reason = models.CharField(max_length=20, choices=[(r, r) for r in REASONS])
     details = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     resolved = models.BooleanField(default=False)
+    resolution = models.CharField(max_length=20, blank=True, choices=[(r, r) for r in RESOLUTIONS])
+    resolved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['reporter', 'post'], name='uniq_report_per_user_post')]

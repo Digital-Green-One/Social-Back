@@ -35,7 +35,7 @@ class AdminTests(Base):
         url = reverse('admin:posts_report_changelist')
         ids = [str(r.pk) for r in Report.objects.all()]
         self.c.post(url, {'action': 'hide_and_resolve', '_selected_action': ids})
-        self.assertEqual(Post.objects.get(pk=p['id']).privacy, 'only_me')
+        self.assertTrue(Post.objects.get(pk=p['id']).is_hidden)
         self.assertTrue(Report.objects.get().resolved)
         self.assertEqual(self.client_for(self.b).get(f'/api/posts/{p["id"]}/').status_code, 404)  # hidden for others
         self.c.post(url, {'action': 'delete_post_and_resolve', '_selected_action': ids})

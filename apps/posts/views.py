@@ -14,10 +14,12 @@ from rest_framework.viewsets import GenericViewSet
 from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.communities.models import Group, Membership
+from apps.friends.services import blocked_ids
 from apps.communities.services import is_approved_member, is_group_staff
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor, OldestFirstCursor, StandardPage
-from apps.core.uploads import classify_upload
+from apps.core.uploads import classify_upload, sanitize_image
+from apps.moderation.spam import check_post
 from apps.notifications.services import notify
 
 from .models import REACTION_TYPES, Comment, CommentLike, Post, PostMedia, Reaction, Report, SavedPost
@@ -32,7 +34,12 @@ def serialize_post(request, pk):
     return PostSerializer(post, context={'request': request}).data
 
 
+MAX_REQUEST_UPLOAD = 100 * 1024 * 1024
+
+
 def validate_uploads(files, field='media'):
+    if sum(f.size for f in files) > MAX_REQUEST_UPLOAD:
+        raise serializers.ValidationError({field: ['Total upload size is limited to 100 MB per post.']})
     kinds = []
     for f in files:
         try:
@@ -44,7 +51,7 @@ def validate_uploads(files, field='media'):
 
 def save_media(post, files, kinds):
     for i, (f, kind) in enumerate(zip(files, kinds)):
-        PostMedia.objects.create(post=post, file=f, type=kind, position=i)
+        PostMedia.objects.create(post=post, file=sanitize_image(f) if kind == 'image' else f, type=kind, position=i)
 
 
 def reaction_payload(post, user):
@@ -107,6 +114,7 @@ class PostViewSet(GenericViewSet):
 
         post = Post.objects.create(author=request.user, group=group, content=content, privacy=privacy)
         save_media(post, files, kinds)
+        check_post(post)
         return Response(serialize_post(request, post.pk), status=201)
 
     def retrieve(self, request, pk=None):
@@ -206,8 +214,9 @@ class PostViewSet(GenericViewSet):
         post = get_visible_post(request.user, pk, annotated=False)
         user = request.user
         if request.method == 'GET':
-            replies = annotate_comments(Comment.objects.all(), user).order_by('id')
-            qs = annotate_comments(Comment.objects.filter(post=post, parent__isnull=True), user) \
+            blocked = blocked_ids(user)
+            replies = annotate_comments(Comment.objects.exclude(author_id__in=blocked), user).order_by('id')
+            qs = annotate_comments(Comment.objects.filter(post=post, parent__isnull=True).exclude(author_id__in=blocked), user) \
                 .prefetch_related(Prefetch('replies', queryset=replies))
             return paginate(self, request, qs, OldestFirstCursor, CommentSerializer)
 

@@ -23,9 +23,9 @@ class MediaInline(admin.TabularInline):
 
 @admin.register(Post)
 class PostAdmin(admin.ModelAdmin):
-    list_display = ('id', 'author', 'kind', 'privacy', 'group', 'short_content', 'media_count', 'comments', 'reactions',
+    list_display = ('id', 'author', 'kind', 'privacy', 'is_hidden', 'group', 'short_content', 'media_count', 'comments', 'reactions',
                     'open_reports', 'created_at')
-    list_filter = ('kind', 'privacy', 'created_at')
+    list_filter = ('kind', 'privacy', 'is_hidden', 'created_at')
     search_fields = ('content', 'author__username', 'author__email', 'group__name', 'listing__title')
     raw_id_fields = ('author', 'group', 'shared_post')
     date_hierarchy = 'created_at'
@@ -59,9 +59,9 @@ class PostAdmin(admin.ModelAdmin):
     def open_reports(self, obj):
         return obj._reports
 
-    @admin.action(description='Hide selected posts (set visibility to "Only me")')
+    @admin.action(description='Hide selected posts (visible to their author only)')
     def hide_posts(self, request, queryset):
-        n = queryset.update(privacy=Post.ONLY_ME)
+        n = queryset.update(is_hidden=True)
         self.message_user(request, f'{n} post(s) hidden from everyone but their authors.')
 
 
@@ -101,14 +101,19 @@ class ReportAdmin(admin.ModelAdmin):
     def post_author(self, obj):
         return obj.post.author
 
-    @admin.action(description='Mark selected reports as resolved')
-    def mark_resolved(self, request, queryset):
-        self.message_user(request, f'{queryset.update(resolved=True)} report(s) resolved.')
+    @staticmethod
+    def _resolve(request, queryset, resolution):
+        from django.utils import timezone
+        return queryset.update(resolved=True, resolution=resolution, resolved_by=request.user, resolved_at=timezone.now())
 
-    @admin.action(description='Hide the reported posts (Only me) and resolve')
+    @admin.action(description='Dismiss selected reports (no action needed)')
+    def mark_resolved(self, request, queryset):
+        self.message_user(request, f'{self._resolve(request, queryset, "dismissed")} report(s) dismissed.')
+
+    @admin.action(description='Hide the reported posts and resolve')
     def hide_and_resolve(self, request, queryset):
-        Post.objects.filter(pk__in=queryset.values('post_id')).update(privacy=Post.ONLY_ME)
-        self.message_user(request, f'{queryset.update(resolved=True)} report(s) resolved, posts hidden.')
+        Post.objects.filter(pk__in=queryset.values('post_id')).update(is_hidden=True)
+        self.message_user(request, f'{self._resolve(request, queryset, "post_hidden")} report(s) resolved, posts hidden.')
 
     @admin.action(description='DELETE the reported posts permanently')
     def delete_post_and_resolve(self, request, queryset):
