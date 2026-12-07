@@ -158,6 +158,8 @@ if not DEBUG:
         SESSION_COOKIE_SECURE = True
         CSRF_COOKIE_SECURE = True
         SECURE_SSL_REDIRECT = True
+        # The container's own probe is plain http on localhost; redirecting it to https would mark a healthy API unhealthy.
+        SECURE_REDIRECT_EXEMPT = [r'^api/health/$']
         SECURE_HSTS_SECONDS = 31536000
         SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 

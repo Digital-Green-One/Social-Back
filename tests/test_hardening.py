@@ -103,3 +103,11 @@ class ObservabilityTests(Base):
             self.client_for(me).get('/api/users/me/', HTTP_X_REQUEST_ID='trace-xyz-98765')
         self.assertTrue(any('path=/api/users/me/' in line and 'status=200' in line and f'user={me.pk}' in line
                             for line in cm.output), cm.output)
+
+    def test_health_is_exempt_from_the_https_redirect(self):
+        """With HTTPS_ONLY the app redirects http -> https; the Docker probe is plain http inside the container."""
+        from django.test import override_settings
+        from rest_framework.test import APIClient
+        with override_settings(SECURE_SSL_REDIRECT=True, SECURE_REDIRECT_EXEMPT=[r'^api/health/$']):
+            self.assertEqual(APIClient().get('/api/health/').status_code, 200)       # probe is not redirected
+            self.assertEqual(APIClient().get('/api/users/me/').status_code, 301)     # everything else still is
