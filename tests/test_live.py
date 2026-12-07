@@ -28,7 +28,7 @@ def rest(user):
 
 
 @override_settings(CHANNEL_LAYERS=CHANNELS)
-class LiveSocketTests(TransactionTestCase):
+class LiveBase(TransactionTestCase):
     def setUp(self):
         self.amy, self.bob, self.cat = make('amy'), make('bob'), make('cat')
 
@@ -44,6 +44,8 @@ class LiveSocketTests(TransactionTestCase):
         self.assertEqual(await comm.receive_json_from(), {'type': 'ready'})
         return comm
 
+
+class LiveSocketTests(LiveBase):
     async def test_valid_token_gets_ready(self):
         comm = await self.login(self.amy)
         await comm.send_json_to({'type': 'ping'})
@@ -111,3 +113,50 @@ class LiveSocketTests(TransactionTestCase):
         bob = await self.login(self.bob)
         await bob.disconnect()
         await sync_to_async(lambda: notify_many([self.bob], self.amy, 'price_drop'))()  # must not raise
+
+
+class TypingIndicatorTests(LiveBase):
+    """Typing frames go only to the other participant; they reuse the REST rules (participants only, no blocks)."""
+
+    async def conversation(self):
+        return (await sync_to_async(lambda: rest(self.amy).post('/api/chat/conversations/', {'user_id': self.bob.pk}, format='json').data)())['id']
+
+    async def test_typing_reaches_only_the_other_participant(self):
+        conv = await self.conversation()
+        amy, bob, cat = await self.login(self.amy), await self.login(self.bob), await self.login(self.cat)
+        amy_other_tab = await self.login(self.amy)
+        await amy.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': True})
+        self.assertEqual(await bob.receive_json_from(),
+                         {'type': 'typing', 'conversation_id': conv, 'user_id': self.amy.pk, 'typing': True})
+        self.assertTrue(await cat.receive_nothing(timeout=0.3))             # a stranger
+        self.assertTrue(await amy.receive_nothing(timeout=0.1))             # not echoed to the typist
+        self.assertTrue(await amy_other_tab.receive_nothing(timeout=0.1))   # nor to their other tabs
+        await amy.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': False})  # "stopped" is never throttled
+        self.assertFalse((await bob.receive_json_from())['typing'])
+
+    async def test_non_participant_cannot_make_someone_see_typing(self):
+        conv = await self.conversation()
+        bob, cat = await self.login(self.bob), await self.login(self.cat)
+        await cat.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': True})
+        self.assertTrue(await bob.receive_nothing(timeout=0.3))
+
+    async def test_blocked_pair_gets_no_typing(self):
+        conv = await self.conversation()
+        await sync_to_async(lambda: rest(self.bob).post('/api/users/amy/block/'))()
+        amy, bob = await self.login(self.amy), await self.login(self.bob)
+        await amy.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': True})
+        self.assertTrue(await bob.receive_nothing(timeout=0.3))
+
+    async def test_flood_is_limited_and_bad_frames_are_ignored(self):
+        conv = await self.conversation()
+        amy, bob = await self.login(self.amy), await self.login(self.bob)
+        for _ in range(5):
+            await amy.send_json_to({'type': 'typing', 'conversation_id': conv, 'typing': True})
+        self.assertEqual((await bob.receive_json_from())['type'], 'typing')
+        self.assertTrue(await bob.receive_nothing(timeout=0.3))  # the other four were dropped
+        for bad in ({'type': 'typing'}, {'type': 'typing', 'conversation_id': 'x'}, {'type': 'typing', 'conversation_id': True},
+                    {'type': 'typing', 'conversation_id': conv, 'typing': 'yes'}, {'type': 'typing', 'conversation_id': 10 ** 9}):
+            await amy.send_json_to(bad)
+        self.assertTrue(await bob.receive_nothing(timeout=0.3))
+        await amy.send_json_to({'type': 'ping'})
+        self.assertEqual(await amy.receive_json_from(), {'type': 'pong'})  # the socket survived the junk
