@@ -156,6 +156,7 @@ class ListingDetailView(APIView):
 class OptionsView(APIView):
     def get(self, request):
         return Response({'categories': Listing.CATEGORIES, 'currencies': Listing.CURRENCIES, 'default_currency': settings.DEFAULT_CURRENCY,
+                         'credits_enabled': bool(settings.CREDITS_ENABLED and settings.PAYMENTS_ENABLED),     # the page shows Credits and Sponsored only then
                          'conditions': [{'value': v, 'label': l} for v, l in Listing.CONDITIONS]})
 
 

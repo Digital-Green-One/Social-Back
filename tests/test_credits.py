@@ -93,6 +93,11 @@ class SwitchTests(Base):
         self.assertEqual(self.ca.post('/api/credits/topups/', {'amount': 500}, format='json').status_code, 400)
         self.assertEqual(self.ca.get('/api/credits/sponsored/').data['results'], [])
 
+    def test_the_marketplace_options_say_whether_credits_are_on(self):
+        self.assertEqual(self.ca.get('/api/marketplace/options/').data['credits_enabled'], False)
+        with override_settings(**ON):
+            self.assertEqual(self.ca.get('/api/marketplace/options/').data['credits_enabled'], True)
+
     @override_settings(PAYMENTS_ENABLED=False, CREDITS_ENABLED=True)
     def test_credits_need_the_payments_service_too(self):
         self.assertEqual(self.ca.get('/api/credits/').data['enabled'], False)
