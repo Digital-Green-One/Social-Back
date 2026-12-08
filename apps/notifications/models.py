@@ -22,6 +22,9 @@ class Notification(models.Model):
         'offer_accepted': 'accepted your offer',
         'offer_declined': 'declined your offer',
         'sold_to_you': 'marked a listing as sold to you',
+        'payment_received': 'paid for your listing',
+        'payment_confirmed': 'confirmed your payment',
+        'payment_reversed': 'had a payment reversed on a listing',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')

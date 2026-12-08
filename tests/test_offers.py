@@ -267,3 +267,32 @@ class SellerStatsTests(DealCase):
         many, data = total()
         self.assertEqual(len(data['listings']), 9)
         self.assertEqual(many, few, 'one statement per number, not per listing')
+
+
+class ListingCurrencyTests(DealCase):
+    def make(self, **extra):
+        return self.ca.post('/api/marketplace/listings/', {'title': 'Phone', 'price': '5000', 'category': 'Electronics', 'condition': 'good',
+                                                          'media': [png()], **extra}, format='multipart')
+
+    def test_a_listing_defaults_to_the_site_currency_and_can_be_priced_in_another(self):
+        self.assertEqual(self.listing['listing']['currency'], 'USD')
+        with self.settings(DEFAULT_CURRENCY='BDT'):
+            self.assertEqual(self.make().data['listing']['currency'], 'BDT')
+        self.assertEqual(self.make(currency='GBP').data['listing']['currency'], 'GBP')
+
+    def test_an_unknown_currency_is_refused(self):
+        r = self.make(currency='XYZ')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('currency', r.data)
+
+    def test_the_options_list_the_currencies(self):
+        o = self.ca.get('/api/marketplace/options/').data
+        self.assertEqual((o['currencies'], o['default_currency']), (Listing.CURRENCIES, 'USD'))
+
+    def test_the_seller_can_change_the_currency_until_someone_has_offered(self):
+        self.assertEqual(self.patch(self.ca, currency='BDT').data['listing']['currency'], 'BDT')
+        self.offer(self.cb, '80')
+        r = self.patch(self.ca, currency='EUR')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('currency', r.data)
+        self.assertEqual(self.patch(self.ca, currency='BDT', price='120').status_code, 200)   # naming the same currency is not a change

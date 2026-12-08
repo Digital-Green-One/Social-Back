@@ -8,6 +8,7 @@ from .models import Listing
 class ListingInputSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=120)
     price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0'))
+    currency = serializers.ChoiceField(choices=Listing.CURRENCIES, required=False)   # absent: the site default
     category = serializers.ChoiceField(choices=Listing.CATEGORIES)
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], default='good')
     location = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
@@ -24,6 +25,7 @@ class ListingInputSerializer(serializers.Serializer):
 class ListingUpdateSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=120, required=False)
     price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0'), required=False)
+    currency = serializers.ChoiceField(choices=Listing.CURRENCIES, required=False)
     category = serializers.ChoiceField(choices=Listing.CATEGORIES, required=False)
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], required=False)
     location = serializers.CharField(max_length=100, required=False, allow_blank=True)

@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     'apps.notifications',
     'apps.moderation',
     'apps.reviews',
+    'apps.payments',
 ]
 
 MIDDLEWARE = [
@@ -225,6 +226,21 @@ DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Hubbly <no-reply@hubb
 EMAIL_DIGEST_GRACE_MINUTES = int(os.environ.get('EMAIL_DIGEST_GRACE_MINUTES', '10'))
 EMAIL_DIGEST_MIN_GAP_MINUTES = int(os.environ.get('EMAIL_DIGEST_MIN_GAP_MINUTES', '60'))
 EMAIL_DIGEST_WINDOW_HOURS = int(os.environ.get('EMAIL_DIGEST_WINDOW_HOURS', '24'))
+# Payments (ADR 0018). Hubbly never holds money: a buyer pays the seller's own bKash or Nagad number and the payments service
+# (PayMatch) proves it. Optional, like email: on only when the service address and the partner credentials from
+# `manage.py create_partner` are all set (PAYMENTS_ENABLED=false forces it off).
+PAY_URL = os.environ.get('PAY_URL', '').rstrip('/')
+PAY_KEY_ID = os.environ.get('PAY_KEY_ID', '')
+PAY_SECRET = os.environ.get('PAY_SECRET', '')
+PAY_WEBHOOK_SECRET = os.environ.get('PAY_WEBHOOK_SECRET', '')
+DEFAULT_CURRENCY = os.environ.get('DEFAULT_CURRENCY', 'USD')    # what a new listing is priced in unless the seller picks another
+PAY_CURRENCY = os.environ.get('PAY_CURRENCY', 'BDT')          # only listings priced in this currency can be paid for here
+PAY_TIMEOUT = float(os.environ.get('PAY_TIMEOUT', '5'))
+PAYMENTS_ENABLED = (os.environ['PAYMENTS_ENABLED'].lower() in ('1', 'true', 'yes', 'on') if 'PAYMENTS_ENABLED' in os.environ
+                    else bool(PAY_URL and PAY_KEY_ID and PAY_SECRET and PAY_WEBHOOK_SECRET))
+if TESTING:
+    PAYMENTS_ENABLED = False     # tests that need it switch it on
+
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
 

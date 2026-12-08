@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.db import transaction
 from django.http import Http404
 from django.db.models import Count, F, Q, Subquery, OuterRef, Sum, Value
@@ -86,8 +87,8 @@ class ListingListCreateView(APIView):
         if 'video' in kinds:
             raise serializers.ValidationError({'media': ['Listings accept photos only.']})
         post = Post.objects.create(author=request.user, kind=Post.LISTING, privacy=Post.PUBLIC, content=d['description'].strip())
-        Listing.objects.create(post=post, title=d['title'], price=d['price'], category=d['category'],
-                               condition=d['condition'], location=d['location'].strip())
+        Listing.objects.create(post=post, title=d['title'], price=d['price'], currency=d.get('currency', settings.DEFAULT_CURRENCY),
+                               category=d['category'], condition=d['condition'], location=d['location'].strip())
         save_media(post, files, kinds)
         check_post(post)
         return Response(serialize_post(request, post.pk), status=201)
@@ -112,7 +113,9 @@ class ListingDetailView(APIView):
         d = s.validated_data
         listing = post.listing
         was_status, was_price, was_buyer = listing.status, listing.price, listing.sold_to_id
-        for f in ('title', 'price', 'category', 'condition', 'location', 'status'):
+        if d.get('currency', listing.currency) != listing.currency and (listing.offers.exists() or listing.payments.exists()):
+            raise serializers.ValidationError({'currency': ['The currency cannot change once there are offers or payments on this listing.']})
+        for f in ('title', 'price', 'currency', 'category', 'condition', 'location', 'status'):
             if f in d:
                 setattr(listing, f, d[f].strip() if isinstance(d[f], str) else d[f])
         if not listing.title:
@@ -152,7 +155,7 @@ class ListingDetailView(APIView):
 
 class OptionsView(APIView):
     def get(self, request):
-        return Response({'categories': Listing.CATEGORIES,
+        return Response({'categories': Listing.CATEGORIES, 'currencies': Listing.CURRENCIES, 'default_currency': settings.DEFAULT_CURRENCY,
                          'conditions': [{'value': v, 'label': l} for v, l in Listing.CONDITIONS]})
 
 

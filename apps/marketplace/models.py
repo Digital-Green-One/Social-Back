@@ -6,6 +6,7 @@ from django.db.models import Q
 class Listing(models.Model):
     CATEGORIES = ['Electronics', 'Vehicles', 'Property', 'Fashion', 'Home & Garden', 'Sports', 'Books', 'Toys', 'Other']
     CONDITIONS = [('new', 'New'), ('like_new', 'Like new'), ('good', 'Good'), ('fair', 'Fair')]
+    CURRENCIES = ['USD', 'EUR', 'GBP', 'BDT']       # what a seller can price in; a listing keeps one currency once it has offers or payments
     AVAILABLE, SOLD = 'available', 'sold'
 
     post = models.OneToOneField('posts.Post', on_delete=models.CASCADE, related_name='listing')
