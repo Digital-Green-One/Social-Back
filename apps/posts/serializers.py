@@ -2,6 +2,7 @@ from rest_framework import serializers
 
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.fields import RelativeFileField
+from apps.friends.services import blocked_ids
 
 from .models import REACTION_TYPES, Comment, Post, PostMedia, Report
 
@@ -78,10 +79,23 @@ class PostSerializer(EmbeddedPostSerializer):
     def get_is_mine(self, obj):
         return obj.author_id == self.context['request'].user.pk
 
+    def _blocked(self):
+        """Who the viewer has a block with (either way), looked up once per request and shared by every row of a list."""
+        ctx = self.context
+        if '_blocked_ids' not in ctx:
+            ctx['_blocked_ids'] = blocked_ids(ctx['request'].user)
+        return ctx['_blocked_ids']
+
     def _original_ok(self, obj):
         o = obj.shared_post
         # Only public, non-group originals are shareable; if that changed later, hide it from the share.
-        return bool(o and o.group_id is None and o.privacy == Post.PUBLIC)
+        if not (o and o.group_id is None and o.privacy == Post.PUBLIC):
+            return False
+        # The same two rules `visible_posts` applies everywhere else: a post a moderator hid stays hidden inside shares
+        # (its own author still sees it), and a person the viewer has a block with is not shown through someone else's share.
+        if o.is_hidden and o.author_id != self.context['request'].user.pk:
+            return False
+        return o.author_id not in self._blocked()
 
     def get_shared_post(self, obj):
         if obj.kind != Post.SHARE or not self._original_ok(obj):
