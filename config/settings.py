@@ -4,6 +4,8 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from .storage import build_storages, serves_media_locally
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -120,8 +122,12 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-# Serve uploads from Django itself (fine for demos/small installs; use nginx or object storage at scale).
-SERVE_MEDIA = os.environ.get('SERVE_MEDIA', 'true' if DEBUG else 'false').lower() == 'true'
+# Where uploads are stored: local disk (default) or an S3-compatible bucket, chosen by STORAGE_BACKEND (see config/storage.py).
+STORAGES = build_storages(os.environ)
+# Serve uploads from Django itself (fine for demos/small installs; use nginx or object storage at scale). With an object
+# store the browser fetches files from the bucket/CDN, so there is nothing for Django to serve.
+SERVE_MEDIA = (os.environ.get('SERVE_MEDIA', 'true' if DEBUG else 'false').lower() == 'true'
+               and serves_media_locally(os.environ))
 MEDIA_URL = '/media/'
 MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
