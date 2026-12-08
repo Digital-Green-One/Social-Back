@@ -265,7 +265,8 @@ def _process(event: dict) -> str:
         return 'ignored'
     payment = Payment.objects.filter(ref=data.get('external_ref', '')).first()
     if payment is None:
-        return 'unknown'
+        from apps.credits import services as credits       # not a sale: it may be a credit top-up (imported here: credits builds on payments)
+        return credits.handle_event(kind, data) or 'unknown'
     if kind == 'order.paid':
         if Decimal(str(data.get('amount', '0'))) != payment.amount:
             return 'amount_mismatch'          # never complete a sale for a different amount than we asked for

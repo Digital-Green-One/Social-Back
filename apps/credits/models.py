@@ -1,0 +1,83 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+def new_ref() -> str:
+    return 'hc_' + uuid.uuid4().hex[:24]
+
+
+class CreditAccount(models.Model):
+    """One person's credit balance (1 credit = 1 taka). A cached total of their CreditEntry rows: the entries are the truth, and
+    `manage.py check_credits` proves the two agree. It goes below zero only through a payment reversal or a staff adjustment."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='credit_account')
+    balance = models.IntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CreditEntry(models.Model):
+    """Append-only: never edited or deleted. `ref` is unique, so replaying the same event (a webhook delivered twice, a double click)
+    can only ever post once."""
+    TOPUP, SPEND, REVERSAL, ADJUST = 'topup', 'spend', 'reversal', 'adjust'
+    KINDS = [TOPUP, SPEND, REVERSAL, ADJUST]
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='credit_entries')
+    amount = models.IntegerField()                       # signed: + adds credit, - spends it
+    kind = models.CharField(max_length=10, choices=[(k, k) for k in KINDS])
+    ref = models.CharField(max_length=80, unique=True)
+    balance_after = models.IntegerField()
+    note = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')   # staff, for adjustments
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.CheckConstraint(condition=~Q(amount=0), name='credit_entry_not_zero')]
+        indexes = [models.Index(fields=['user', '-id'])]
+
+
+class TopUp(models.Model):
+    """Someone paying the platform's own bKash/Nagad number to get credit. The payments service (PayMatch) proves the money arrived;
+    only then is credit posted. pending -> paid | cancelled; paid -> reversed (terminal: start a new top-up)."""
+    PENDING, PAID, REVERSED, CANCELLED = 'pending', 'paid', 'reversed', 'cancelled'
+    STATUSES = [PENDING, PAID, REVERSED, CANCELLED]
+    RECORD, GATEWAY, SELLER = 'PAYMENT_RECORD', 'GATEWAY', 'SELLER_CONFIRMED'     # what PayMatch says backs it (SELLER = a staff member's word)
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='topups')
+    amount = models.PositiveIntegerField()
+    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=PENDING)
+    ref = models.CharField(max_length=40, unique=True, default=new_ref)
+    trx_id = models.CharField(max_length=20, blank=True)
+    claim_state = models.CharField(max_length=20, blank=True)
+    evidence = models.CharField(max_length=20, blank=True)
+    instructions = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [
+            models.UniqueConstraint(fields=['user'], condition=Q(status='pending'), name='one_pending_topup_per_user'),
+            models.CheckConstraint(condition=Q(amount__gt=0), name='topup_amount_positive'),
+        ]
+
+
+class Boost(models.Model):
+    """Credit spent to feature a listing in the Sponsored strip until `ends_at`. Buying again while one is running adds days to the end.
+    "Active" is just `ends_at > now` on an available listing: nothing to schedule or expire."""
+    listing = models.ForeignKey('marketplace.Listing', on_delete=models.CASCADE, related_name='boosts')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='boosts')
+    days = models.PositiveSmallIntegerField()
+    credits = models.PositiveIntegerField()
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    views_at_start = models.PositiveIntegerField()       # Listing.view_count when this campaign began: the seller's "views since boost"
+    entry = models.OneToOneField(CreditEntry, on_delete=models.PROTECT, related_name='boost')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        indexes = [models.Index(fields=['ends_at'])]

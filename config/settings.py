@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     'apps.moderation',
     'apps.reviews',
     'apps.payments',
+    'apps.credits',
 ]
 
 MIDDLEWARE = [
@@ -240,6 +241,21 @@ PAYMENTS_ENABLED = (os.environ['PAYMENTS_ENABLED'].lower() in ('1', 'true', 'yes
                     else bool(PAY_URL and PAY_KEY_ID and PAY_SECRET and PAY_WEBHOOK_SECRET))
 if TESTING:
     PAYMENTS_ENABLED = False     # tests that need it switch it on
+
+# Credits (ADR 0019): prepaid, non-withdrawable service credit (1 credit = 1 taka) that pays for boosting a listing. People top up by
+# paying the PLATFORM's own bKash/Nagad number, verified by the same payments service as a sale. Needs payments to be on.
+PLATFORM_BKASH_NUMBER = os.environ.get('PLATFORM_BKASH_NUMBER', '')
+PLATFORM_NAGAD_NUMBER = os.environ.get('PLATFORM_NAGAD_NUMBER', '')
+CREDITS_ENABLED = (os.environ['CREDITS_ENABLED'].lower() in ('1', 'true', 'yes', 'on') if 'CREDITS_ENABLED' in os.environ
+                   else bool(PAYMENTS_ENABLED and (PLATFORM_BKASH_NUMBER or PLATFORM_NAGAD_NUMBER)))
+if TESTING:
+    CREDITS_ENABLED = False
+CREDITS_TOPUP_MIN = int(os.environ.get('CREDITS_TOPUP_MIN', '100'))
+CREDITS_TOPUP_MAX = int(os.environ.get('CREDITS_TOPUP_MAX', '5000'))
+CREDITS_MAX_BALANCE = int(os.environ.get('CREDITS_MAX_BALANCE', '20000'))      # a cap keeps credit a service voucher, not savings
+BOOST_PRICES = os.environ.get('BOOST_PRICES', '1:50,3:120,7:250')              # "days:credits,..."
+BOOST_MAX_AHEAD_DAYS = int(os.environ.get('BOOST_MAX_AHEAD_DAYS', '30'))        # a listing cannot be paid ahead further than this
+SPONSORED_COUNT = int(os.environ.get('SPONSORED_COUNT', '4'))
 
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')

@@ -21,7 +21,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 | ~~Seller stats~~ **built**: views, saves, messages, offers per listing (`GET /marketplace/stats/`, web `/marketplace/stats`). **Next:** a time series (views per day), conversion | `SellerStatsView` |
 | ~~Alerts for saved *listings* (sold / price drop)~~ **built**. **Saved searches + alerts** | Buyers miss new items | `SavedSearch(user, filters)` + a Celery job after listing creation to notify matches |
 | **Local-first search (geo)** | "Near me" matters for physical goods | Add `latitude/longitude` to `Listing`, PostGIS `DWithin` in `ListingListCreateView` |
-| ~~Payments~~ **built, rail 1** ([ADR 0018](adr/0018-payments-through-a-separate-service.md)): pay the seller's own bKash/Nagad, PayMatch verifies, the listing is marked sold to the buyer with the evidence shown. **Next:** prepaid credits for Hubbly services (boosting listings), a gateway checkout for sellers who have one. **Escrow / wallets / payouts** only through a licensed partner | `apps/payments`, `FinTech/docs/INTEGRATION.md` |
+| ~~Payments~~ **built, rail 1** ([ADR 0018](adr/0018-payments-through-a-separate-service.md)): pay the seller's own bKash/Nagad, PayMatch verifies, the listing is marked sold to the buyer with the evidence shown. **Credits and boosts built** ([ADR 0019](adr/0019-credits-and-boosts.md)): top up by paying the platform's own number, spend on a labelled Sponsored strip. **Next:** an SMS forwarder or gateway adapter so staff stop pasting messages, a gateway checkout for sellers who have one, more things to spend credit on. **Escrow / wallets / payouts** only through a licensed partner | `apps/payments`, `FinTech/docs/INTEGRATION.md` |
 
 ## Community
 | Feature | Where |
