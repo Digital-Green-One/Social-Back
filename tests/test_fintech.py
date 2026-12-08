@@ -130,6 +130,11 @@ class SwitchTests(Base):
         self.assertEqual(self.ca.post('/api/fintech/topups/', {'amount': '100'}, format='json').status_code, 400)
         self.assertEqual(self.client.get('/api/fintech/').status_code, 401)
 
+    def test_the_marketplace_options_say_whether_the_wallet_is_on(self):
+        self.assertEqual(self.ca.get('/api/marketplace/options/').data['fintech_enabled'], False)
+        with override_settings(FINTECH_ENABLED=True):
+            self.assertEqual(self.ca.get('/api/marketplace/options/').data['fintech_enabled'], True)
+
     def test_the_staff_summary_is_for_staff(self):
         self.assertEqual(self.ca.get('/api/fintech/admin/summary/').status_code, 403)
         self.assertEqual(self.client_for(self.make_user('boss', is_staff=True)).get('/api/fintech/admin/summary/').status_code, 200)
