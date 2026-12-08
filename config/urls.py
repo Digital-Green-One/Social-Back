@@ -6,6 +6,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.urls import auth_urlpatterns
 from apps.core.observability import health
+from apps.friends.views import FollowersView, FollowingView, FollowView
 from apps.core.views import SearchView
 from apps.posts.urls import comment_urlpatterns
 from apps.reviews.views import MyReviewView, SellerReviewsView
@@ -17,6 +18,9 @@ urlpatterns = [
     path('api/auth/refresh/', TokenRefreshView.as_view()),
     path('api/users/<str:username>/reviews/', SellerReviewsView.as_view()),
     path('api/users/<str:username>/reviews/mine/', MyReviewView.as_view()),
+    path('api/users/<str:username>/follow/', FollowView.as_view()),
+    path('api/users/<str:username>/followers/', FollowersView.as_view()),
+    path('api/users/<str:username>/following/', FollowingView.as_view()),
     path('api/users/', include('apps.accounts.urls')),
     path('api/friends/', include('apps.friends.urls')),
     path('api/', include('apps.posts.urls')),

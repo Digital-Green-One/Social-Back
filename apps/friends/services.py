@@ -6,7 +6,7 @@ from django.db.models import Q
 from apps.accounts.models import User
 from apps.notifications.services import notify
 
-from .models import Block, Friendship, FriendRequest
+from .models import Block, Follow, Friendship, FriendRequest
 
 
 def friend_ids(user):
@@ -31,6 +31,7 @@ def block_user(blocker, target):
         raise ValueError('You cannot block yourself.')
     Block.objects.get_or_create(blocker=blocker, blocked=target)
     unfriend(blocker, target)
+    Follow.objects.filter(Q(follower=blocker, followee=target) | Q(follower=target, followee=blocker)).delete()   # a block ends following both ways
     FriendRequest.objects.filter(
         Q(sender=blocker, receiver=target) | Q(sender=target, receiver=blocker)).delete()
 
@@ -142,3 +143,29 @@ def suggestions(viewer, limit=20):
         for u in User.objects.filter(is_active=True).exclude(pk__in=taken).order_by('-id')[: limit - len(result)]:
             result.append((u, 0))
     return result
+
+
+# ---- following -------------------------------------------------------------------------------------------------------
+def following_ids(user):
+    """Who `user` follows, as a SQL subquery (never loaded into Python), so a feed query stays one statement however many
+    people they follow. Use it as `author_id__in=following_ids(user)`."""
+    return Follow.objects.filter(follower=user).values('followee_id')
+
+
+def follow_counts(user):
+    return {'followers': Follow.objects.filter(followee=user).count(), 'following': Follow.objects.filter(follower=user).count()}
+
+
+def follow_user(follower, target):
+    """Follow `target` (idempotent). Raises ValueError with a user-facing message when it is not allowed."""
+    if follower.pk == target.pk:
+        raise ValueError('You cannot follow yourself.')
+    if not target.is_active or is_blocked_between(follower, target):
+        raise ValueError('You cannot follow this person.')
+    _, created = Follow.objects.get_or_create(follower=follower, followee=target)
+    if created:
+        notify(target, follower, 'follow')
+
+
+def unfollow_user(follower, target):
+    Follow.objects.filter(follower=follower, followee=target).delete()

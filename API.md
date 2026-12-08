@@ -33,9 +33,11 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
 |---|---|
 | `GET /users/me/` · `PATCH /users/me/` (multipart: first_name,last_name,bio,location,workplace,education,website,birthday,avatar,cover; send `remove_avatar=true` / `remove_cover=true` to clear) | Me |
 | `GET /users/?q=` (page) | Mini user + `friendship_status` |
-| `GET /users/{username}/` | Mini user + `cover,bio,location,workplace,education,website,date_joined,friends_count,mutual_friends_count,friendship_status,friend_request_id` (`friend_request_id` = pending request between you two, either direction, else null) |
+| `GET /users/{username}/` | Mini user + `cover,bio,location,workplace,education,website,date_joined,friends_count,mutual_friends_count,friendship_status,friend_request_id,followers_count,following_count,is_following,seller:{listings_available,listings_sold}` (`friend_request_id` = pending request between you two, either direction, else null; `seller` counts the listings you may see) |
 | `GET /users/{username}/posts/` (cursor) | Post[] (only what you may see) |
 | `GET /users/{username}/friends/` (page) | Mini user + `friendship_status`[] |
+| `POST /users/{username}/follow/` · `DELETE /users/{username}/follow/` | one-way follow / unfollow, both idempotent, `200 {following, followers_count}`. Their public posts you may see join your feed (never friends-only ones). `400` for yourself, someone you blocked or an inactive account; `404` if they blocked you. A new follow notifies them (`follow`) |
+| `GET /users/{username}/followers/` · `GET /users/{username}/following/` (page) | Mini user + `friendship_status`[], without people you have a block with; `404` if they blocked you |
 
 ## Friends
 | | |
@@ -65,9 +67,9 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 ```
 | | |
 |---|---|
-| `GET /posts/feed/` (cursor) | your posts + friends' posts + posts of groups you joined |
+| `GET /posts/feed/` (cursor) | your posts + friends' posts + posts of people you follow + posts of groups you joined |
 | `GET /posts/explore/` (cursor) | public posts from everyone |
-| `GET /posts/reels/` (cursor, newest first) | public reels (short videos) you may see; same Post objects, `kind: "reel"` |
+| `GET /posts/reels/` (cursor, newest first) | public reels (short videos) you may see; same Post objects, `kind: "reel"`. `?following=1`: only people you follow |
 | `GET /posts/saved/` (cursor) | posts you saved |
 | `POST /posts/` multipart: `kind` (`post` default, or `reel`), `content`, `privacy` (default public), `group` (id, optional), `media` (repeat the field for several files; ≤10; images ≤10 MB jpg/png/gif/webp, videos ≤50 MB mp4/webm/mov) | 201 Post. Needs content or media. Posting to a group: you must be a member (privacy is then governed by the group). **A reel** (`kind=reel`) is exactly one video of at most 60 s (`REEL_MAX_SECONDS`), public, not in a group; the length is read from the file, and a video whose length cannot be read is refused with 400 `media`. Each media item has `duration` (seconds, videos only, may be null). |
 | `GET /posts/{id}/` · `PATCH` `{content,privacy}` (author) · `DELETE` (author; or group admin/mod for group posts) | Post / 204 |

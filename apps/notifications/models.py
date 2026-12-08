@@ -17,6 +17,7 @@ class Notification(models.Model):
         'price_drop': 'lowered the price of a listing you saved',
         'group_call': 'started a call in',
         'chat_added': 'added you to the group chat',
+        'follow': 'started following you',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')

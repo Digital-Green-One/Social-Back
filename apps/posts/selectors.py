@@ -5,7 +5,7 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
 from apps.communities.services import approved_group_ids
-from apps.friends.services import blocked_ids, friend_ids
+from apps.friends.services import blocked_ids, following_ids, friend_ids
 
 from .models import REACTION_TYPES, Comment, Post, Reaction, SavedPost
 
@@ -61,8 +61,11 @@ def get_visible_post(user, pk, annotated=True):
 
 def feed_posts(user):
     friends = friend_ids(user)
+    # People you follow add their posts you are allowed to see (visible_posts already drops friends-only ones). The follow
+    # list is a subquery, not a Python list, so this stays one statement however many people someone follows.
     return visible_posts(user).filter(
         Q(group__isnull=True, author_id__in=[*friends, user.pk]) | Q(group_id__in=approved_group_ids(user))
+        | Q(group__isnull=True, author_id__in=following_ids(user))
     ).exclude(kind=Post.LISTING)
 
 

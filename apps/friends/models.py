@@ -44,3 +44,20 @@ class Block(models.Model):
             models.CheckConstraint(condition=~Q(blocker=F('blocked')), name='block_not_self'),
         ]
         ordering = ['-id']
+
+
+class Follow(models.Model):
+    """A one-way edge: `follower` sees `followee`'s public posts in their feed. Unlike a friendship it needs no consent and
+    gives the follower no extra access (friends-only posts stay friends-only). Marketing for sellers and creators: people can
+    follow them without being their friends."""
+    follower = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='following_edges')
+    followee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='follower_edges')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['follower', 'followee'], name='uniq_follow'),     # also indexes "who do I follow"
+            models.CheckConstraint(condition=~Q(follower=F('followee')), name='follow_not_self'),
+        ]
+        indexes = [models.Index(fields=['followee', '-id'])]                                  # "who follows X", newest first, and its count
+        ordering = ['-id']

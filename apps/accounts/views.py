@@ -8,7 +8,7 @@ from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.encoding import force_bytes, force_str
@@ -24,7 +24,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.core.mixins import ListWithContextMixin
 from apps.friends import services as friend_services
 from apps.communities.models import Membership
-from apps.friends.models import Block, Friendship, FriendRequest
+from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
 from .models import User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
@@ -178,8 +178,14 @@ class ProfileView(APIView):
         from apps.reviews.services import rating_summary
         summary = rating_summary(user)
         data['rating'] = {'average': summary['average'], 'count': summary['count']}
+        # Marketing and sales on the profile: how many people follow them, and what they have for sale or have sold.
+        from apps.marketplace.views import listing_posts
+        counts = friend_services.follow_counts(user)
+        data['followers_count'], data['following_count'] = counts['followers'], counts['following']
+        data['seller'] = listing_posts(me).filter(author=user).aggregate(
+            listings_available=Count('pk', filter=Q(listing__status='available')), listings_sold=Count('pk', filter=Q(listing__status='sold')))
         if user.pk == me.pk:
-            data.update(friendship_status='self', mutual_friends_count=0, friend_request_id=None)
+            data.update(friendship_status='self', mutual_friends_count=0, friend_request_id=None, is_following=False)
         else:
             status_ = friend_services.relationship_map(me, [user.pk]).get(user.pk, 'none')
             req_id = None
@@ -188,6 +194,7 @@ class ProfileView(APIView):
                     Q(sender=me, receiver=user) | Q(sender=user, receiver=me)).first()
                 req_id = req.pk if req else None
             data.update(friendship_status=status_, friend_request_id=req_id,
+                        is_following=Follow.objects.filter(follower=me, followee=user).exists(),
                         mutual_friends_count=friend_services.mutual_counts(me, [user.pk]).get(user.pk, 0))
         return Response(data)
 
@@ -296,6 +303,7 @@ class AccountExportView(APIView):
             'reactions': list(Reaction.objects.filter(user=u).values('post_id', 'type', 'created_at')),
             'saved_post_ids': list(SavedPost.objects.filter(user=u).values_list('post_id', flat=True)),
             'friends': list(User.objects.filter(pk__in=friend_services.friend_ids(u)).values_list('username', flat=True)),
+            'following': list(User.objects.filter(pk__in=friend_services.following_ids(u)).values_list('username', flat=True)),
             'blocked': list(User.objects.filter(blocks_received__blocker=u).values_list('username', flat=True)),
             'groups': list(Membership.objects.filter(user=u).values('group__name', 'role', 'status')),
             'messages_sent': list(Message.objects.filter(sender=u, kind=Message.TEXT).values('conversation_id', 'content', 'created_at')),

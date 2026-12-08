@@ -14,7 +14,7 @@ from rest_framework.viewsets import GenericViewSet
 from apps.accounts.models import User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.communities.models import Group, Membership
-from apps.friends.services import blocked_ids
+from apps.friends.services import blocked_ids, following_ids
 from apps.communities.services import is_approved_member, is_group_staff
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor, OldestFirstCursor, StandardPage
@@ -94,7 +94,10 @@ class PostViewSet(GenericViewSet):
 
     @action(detail=False, methods=['get'])
     def reels(self, request):
-        return self._feed(request, reel_posts(request.user))
+        qs = reel_posts(request.user)
+        if request.query_params.get('following') in ('1', 'true'):      # only people you follow
+            qs = qs.filter(author_id__in=following_ids(request.user))
+        return self._feed(request, qs)
 
     @action(detail=False, methods=['get'])
     def saved(self, request):

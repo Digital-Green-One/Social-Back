@@ -15,7 +15,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 | App | Responsibility |
 |---|---|
 | `accounts` | users, profiles, JWT login (rotating, blacklisted refresh tokens), password reset, data export, account deletion, blocking endpoints |
-| `friends` | friend requests, friendships (one canonical row per pair), mutual friends, suggestions, **blocks** |
+| `friends` | friend requests, friendships (one canonical row per pair), mutual friends, suggestions, **blocks**, one-way **follow** ([ADR 0013](adr/0013-follow-and-seller-identity.md)) |
 | `posts` | posts, media, reactions, threaded comments, shares, saves, reports, **`visible_posts()`**, **reels** (a post of kind `reel`, [ADR 0012](adr/0012-reels.md)) |
 | `communities` | groups (public/private), roles, join requests |
 | `marketplace` | listings (a listing *is* a post, so reactions/comments/shares work unchanged) |
@@ -47,6 +47,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 8. **Uploads are validated by content**, not just extension (Pillow for images, signatures for video, audio and documents), with per-file and per-request caps. Each endpoint opts in to the kinds it accepts, so supporting mp3 or PDF in the platform opens nothing by itself.
 9. **Files live behind one storage setting.** Every upload is a `FileField` on the default storage; `STORAGE_BACKEND=s3` (plus `S3_*` variables) moves them to S3, R2, MinIO or Spaces, optionally behind a CDN, with no code change ([ADR 0011](adr/0011-object-storage-and-file-kinds.md)). Django serves `/media/` only for the local backend.
 10. **A reel is a post** (`kind='reel'`): one public video of at most 60 s, length read from the file header without ffmpeg; everything else is the ordinary post code ([ADR 0012](adr/0012-reels.md)).
+11. **Follow is one small table and a subquery; a seller is a profile with listings.** Followed people's posts reach your feed through `visible_posts` (so privacy is unchanged) and the follow list is never loaded into Python; the profile shows `seller` counts and a Shop tab, with no second account type ([ADR 0013](adr/0013-follow-and-seller-identity.md)).
 
 ## Frontend (`social-web`)
 
@@ -59,7 +60,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Testing
 
-- **295 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+- **314 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
   blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
   export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids),
   **marketplace trust** (reviews, listing chat, saved-listing alerts), **live updates** (WebSocket pushes, typing), **calls** (1:1 and group
