@@ -68,7 +68,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
-`REDIS_URL` (shared live-push layer when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user).
+`REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user).
 
 ## Production checklist
 - `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.

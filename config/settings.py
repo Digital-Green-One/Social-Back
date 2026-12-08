@@ -4,6 +4,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from .caches import build_caches
 from .storage import build_storages, serves_media_locally
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -94,6 +95,9 @@ if os.environ.get('REDIS_URL'):
                                   'CONFIG': {'hosts': [os.environ['REDIS_URL']]}}}
 else:
     CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
+
+# Rate-limit counters and the failed-login lock: per-process memory, or Redis shared by every worker when REDIS_URL is set.
+CACHES = build_caches(os.environ)
 
 if os.environ.get('DB_ENGINE', 'sqlite') == 'postgres':
     DATABASES = {'default': {

@@ -59,7 +59,8 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 - Idempotency keys for chat sends (a flaky mobile network can double-send a message).
 
 ## Known limitations (honest list)
-- Throttle counters live in per-process memory; use a shared cache (Redis) with several workers.
+- Throttle counters and the failed-login lock are shared across workers when `REDIS_URL` is set (otherwise per-process memory). They fail open: if Redis is unreachable the API keeps serving and the limits are not enforced until it returns (logged as a warning).
+- A deactivated account's open WebSocket is closed at its next keep-alive after a one-minute recheck, not instantly (REST refuses it at once).
 - `friend_ids()` loads friend IDs into Python – fine for thousands of friends, move to SQL joins/denormalised tables beyond that.
 - Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators, 1:1 audio/video calls ([ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md)) and group chats with calls inside them ([ADR 0010](adr/0010-group-chats-and-calls-inside-them.md)), but is text-only with no attachments.
 - Someone can be put in a group chat without being asked (rate limited, notified, and one click to leave); there is no consent flow. A chat holds 20 people but a call only 6.

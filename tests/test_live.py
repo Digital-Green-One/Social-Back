@@ -2,6 +2,7 @@
 that (a) only authenticated, active users get a socket, (b) a pushed message reaches exactly the people in the
 conversation, and (c) the privacy rules that guard the REST API also guard the push."""
 from datetime import timedelta
+from unittest import mock
 
 from asgiref.sync import sync_to_async
 from channels.testing import WebsocketCommunicator
@@ -160,3 +161,32 @@ class TypingIndicatorTests(LiveBase):
         self.assertTrue(await bob.receive_nothing(timeout=0.3))
         await amy.send_json_to({'type': 'ping'})
         self.assertEqual(await amy.receive_json_from(), {'type': 'pong'})  # the socket survived the junk
+
+
+class DeactivatedAccountSocketTests(LiveBase):
+    """A deactivated account is refused by REST immediately; its open socket must not keep working for the rest of its token."""
+
+    async def deactivate(self, user):
+        await sync_to_async(lambda: User.objects.filter(pk=user.pk).update(is_active=False))()
+
+    async def test_the_socket_is_closed_at_the_next_recheck(self):
+        comm = await self.login(self.amy)
+        await self.deactivate(self.amy)
+        with mock.patch('apps.chat.consumers.ACTIVE_RECHECK', 0):
+            await comm.send_json_to({'type': 'ping'})
+            out = await comm.receive_output()
+        self.assertEqual((out['type'], out.get('code')), ('websocket.close', 4401))
+
+    async def test_an_active_account_keeps_its_socket(self):
+        comm = await self.login(self.amy)
+        with mock.patch('apps.chat.consumers.ACTIVE_RECHECK', 0):
+            await comm.send_json_to({'type': 'ping'})
+            self.assertEqual(await comm.receive_json_from(), {'type': 'pong'})
+        await comm.disconnect()
+
+    async def test_the_check_is_not_made_on_every_ping(self):
+        comm = await self.login(self.amy)
+        await self.deactivate(self.amy)
+        await comm.send_json_to({'type': 'ping'})        # the default interval has not elapsed since login: no query, a normal pong
+        self.assertEqual(await comm.receive_json_from(), {'type': 'pong'})
+        await comm.disconnect()

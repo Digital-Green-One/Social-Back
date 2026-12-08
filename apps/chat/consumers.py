@@ -16,6 +16,7 @@ from .groupcalls import GroupCallMixin
 AUTH_TIMEOUT = 5          # seconds to send the login frame after connecting
 TYPING_MIN_INTERVAL = 1.0  # seconds between "typing" frames from one socket; extra ones are dropped
 CLOSE_UNAUTHORIZED = 4401  # the client should fetch a fresh access token, then reconnect
+ACTIVE_RECHECK = 60        # seconds between checks that the signed-in account is still active (see receive_json)
 
 
 @database_sync_to_async
@@ -26,6 +27,11 @@ def _active_user(token):
     except (TokenError, User.DoesNotExist, KeyError):
         return None, 0
     return user, int(t['exp'])
+
+
+@database_sync_to_async
+def _is_active(user_id):
+    return User.objects.filter(pk=user_id, is_active=True).exists()
 
 
 @database_sync_to_async
@@ -59,6 +65,7 @@ class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
     The token travels in a frame, not in the URL, so it never lands in access logs or browser history."""
 
     user = None
+    _checked = 0.0
     _timers = ()
     _last_typing = 0.0
     mini = None
@@ -79,6 +86,7 @@ class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
             if user is None:
                 return await self.close(code=CLOSE_UNAUTHORIZED)
             self.user = user
+            self._checked = time.monotonic()
             self.mini = jsonable(MiniUserSerializer(user).data)
             await self.channel_layer.group_add(group_name(user.pk), self.channel_name)
             # The socket must not outlive its token: close at expiry and let the client re-authenticate.
@@ -86,6 +94,12 @@ class LiveConsumer(CallMixin, GroupCallMixin, AsyncJsonWebsocketConsumer):
                 max(1, exp - time.time()), lambda: asyncio.ensure_future(self.close(code=CLOSE_UNAUTHORIZED))))
             return await self.send_json({'type': 'ready'})
         if kind == 'ping':
+            # REST stops answering a deactivated account at once; the socket must not outlive that for the rest of its token's
+            # life. The client pings every 25 s, so this re-checks about once a minute without a query per frame.
+            if time.monotonic() - self._checked >= ACTIVE_RECHECK:
+                self._checked = time.monotonic()
+                if not await _is_active(self.user.pk):
+                    return await self.close(code=CLOSE_UNAUTHORIZED)
             await self.send_json({'type': 'pong'})
             await self.gcall_keepalive()
         elif kind == 'typing':

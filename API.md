@@ -199,7 +199,7 @@ Staff see all content regardless of privacy (needed for moderation). Every chang
 New posts/listings are checked by simple heuristics (`apps/moderation/spam.py`): the same text posted 3+ times in 24h, 6+ links in one post, or a brand-new account (<48h) posting links 3+ times in an hour. A hit never deletes anything: it files a report with `reporter: null` and `reason: "spam"` so a moderator decides.
 
 ## Rate limits and uploads
-Write requests (POST/PUT/PATCH/DELETE) are limited to 120/min per user (`WRITE_THROTTLE`), login/register/password-reset to 30/min per IP (`AUTH_THROTTLE`); exceeding returns **429**. Uploaded photos are re-encoded so EXIF/GPS metadata is never stored. One post's uploads may total at most 100 MB. File URLs in responses are relative (`/media/...`) with the default local storage and absolute (bucket or CDN) when `STORAGE_BACKEND=s3`: clients should use the URL exactly as given.
+Write requests (POST/PUT/PATCH/DELETE) are limited to 120/min per user (`WRITE_THROTTLE`), login/register/password-reset to 30/min per IP (`AUTH_THROTTLE`); exceeding returns **429** (the counters are shared by all workers when `REDIS_URL` is set). Uploaded photos are re-encoded so EXIF/GPS metadata is never stored. One post's uploads may total at most 100 MB. File URLs in responses are relative (`/media/...`) with the default local storage and absolute (bucket or CDN) when `STORAGE_BACKEND=s3`: clients should use the URL exactly as given.
 
 ---
 
