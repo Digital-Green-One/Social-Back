@@ -37,6 +37,10 @@ def start_topup(user, amount, provider_name: str = 'fake') -> Intent:
     if ledger.balance(user) + amount > cap:
         raise serializers.ValidationError({'amount': [f'Your balance cannot go above {cap}.']})
     provider = providers.get(provider_name)
+    if providers.live() and not provider.custody:
+        # A gateway pays Hubbly's own merchant account. Crediting a user wallet from it would be Hubbly holding customer money, whatever the
+        # ledger calls it. Real-money wallets exist only behind a provider that holds each person's funds under its own licence.
+        raise serializers.ValidationError({'provider': ['This provider cannot fund a wallet: it does not hold your money for you.']})
     with transaction.atomic():
         intent = Intent.objects.create(user=user, provider=provider.name, amount=amount)
         try:

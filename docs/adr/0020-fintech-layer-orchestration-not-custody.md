@@ -1,6 +1,6 @@
 # 0020. A fintech layer inside Hubbly: orchestration, not custody
 
-**Status:** accepted (step 1 of 6 built: ledger, provider interface, practice provider, deposits)
+**Status:** accepted (steps 1 and 2 of 6 built: ledger, provider interface, practice provider, deposits, wallet orders with escrow, disputes, deadlines, provider webhooks)
 
 ## Context
 Hubbly sells and promotes things; people want a proper fintech experience around it (wallet, buying, refunds, paying for growth). Hubbly
@@ -26,6 +26,29 @@ the wish now is for a single, proper fintech module that works with whichever re
   one. `live` refuses the practice provider outright, so real money cannot move through it. Everything is off until `FINTECH_ENABLED`.
 * **Anti-goals:** Hubbly never holds funds, never routes sale money through its own account, never pays out by itself, and does not fake
   escrow: escrow and payouts exist only when a provider that offers them is plugged in.
+
+## Step 2: buying with the wallet (escrow), and the rules that fence it
+* **Practice money must never cause a real-world effect.** A practice order never marks the listing sold, never sets sold-to, never unlocks
+  a verified-purchase review, and never uses the payment notifications or badges; it has its own `fin_*` notices that say PRACTICE and
+  "do not hand over goods". It works only between two people who both switched practice on in their wallet. Otherwise play-money
+  purchases on a real marketplace would be a scam and review-faking tool.
+* **Live mode is guarded in code.** `live` refuses wallet orders unless a provider that *holds each person's funds under its own licence*
+  (`custody = True`) exists, and refuses wallet deposits from any provider without custody. A gateway pays Hubbly's own merchant account, so
+  crediting a user wallet from it would be Hubbly holding customer money, whatever the ledger calls it; gateways stay for Hubbly's own
+  services (credits, boosts).
+* **Escrow as a HOLD account per order** (never negative). Journals, once each (`order:<ref>:fund|release|refund`): fund = buyer wallet to
+  hold; release = hold to seller wallet minus the fee (settings, rounded half up, capped at the amount) and to the fees account; refund =
+  hold back to the buyer. The books check also proves a live order's hold equals its amount and every finished order's hold is empty.
+* **States:** funded -> shipped -> released; funded|shipped -> refunded; shipped -> disputed -> released|refunded (staff decide, with a
+  recorded reason). One live order per listing (a database constraint; first to fund wins), a client request id makes a double click buy once.
+* **Deadlines with no cron:** a seller who never ships (`FINTECH_SHIP_DAYS`) means the buyer is refunded; a buyer who never confirms or
+  disputes (`FINTECH_RELEASE_DAYS`) means the seller is paid; a dispute stops the clock. Acted on whenever an order is looked at, and by
+  `manage.py release_due_orders` for orders nobody opens; both are safe to repeat.
+* **Provider webhooks** (`/api/fintech/webhooks/<provider>/`): the signature only proves who is calling; the payload's own status and amount
+  are never believed. We look the payment up and ask the provider (`verify`). The dedupe receipt is written after success, so an event that
+  crashed is retried.
+* **Out of scope here:** refunding after release (staff use a noted adjustment), and deleting a user who has ledger history (the database
+  refuses it on purpose; such accounts should be deactivated).
 
 ## Plan (one commit each)
 1. Ledger, providers, practice provider, deposits (this record). 2. Orders and payments with verified webhooks, refund records.

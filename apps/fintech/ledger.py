@@ -35,6 +35,10 @@ def clearing(provider: str, currency: str = 'BDT') -> Account:
     return account(f'provider:{provider}:clearing:{currency}', Account.CLEARING, None, currency)
 
 
+def hold(order_ref: str, currency: str = 'BDT') -> Account:
+    return account(f'order:{order_ref}:hold:{currency}', Account.HOLD, None, currency)
+
+
 def fees(currency: str = 'BDT') -> Account:
     return account(f'platform:fees:{currency}', Account.FEES, None, currency)
 
@@ -62,7 +66,7 @@ def post(ref: str, kind: str, lines, *, memo: str = '', by=None):
         for a, amount in lines:
             running[a.pk] += amount
             acct = locked[a.pk]
-            if acct.kind == Account.WALLET and running[a.pk] < 0:
+            if acct.kind in (Account.WALLET, Account.HOLD) and running[a.pk] < 0:
                 raise InsufficientFunds(-running[a.pk])
             Entry.objects.create(journal=journal, account=acct, amount=amount, balance_after=running[a.pk])
         for pk, acct in locked.items():
@@ -79,6 +83,13 @@ def mismatches():
         out.append({'problem': 'balance', 'account': a.code, 'balance': str(a.balance), 'entries': str(a.total)})
     for j in Journal.objects.annotate(total=Sum('entries__amount')).exclude(total=0):
         out.append({'problem': 'journal', 'journal': j.ref, 'total': str(j.total)})
+    from .models import Order            # escrow: a live order's hold equals its amount, every other order's hold is empty
+    holds = dict(Account.objects.filter(kind=Account.HOLD).values_list('code', 'balance'))
+    for o in Order.objects.all():
+        want = o.amount if o.status in Order.LIVE else Decimal('0')
+        got = holds.get(f'order:{o.ref}:hold:{o.currency}', Decimal('0'))
+        if got != want:
+            out.append({'problem': 'escrow', 'order': o.ref, 'status': o.status, 'hold': str(got), 'expected': str(want)})
     grand = Account.objects.aggregate(t=Coalesce(Sum('balance'), Decimal('0')))['t']
     if grand != 0:
         out.append({'problem': 'books', 'total': str(grand)})

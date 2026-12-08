@@ -42,3 +42,13 @@ def notify_many(recipients, actor, verb, post=None, group=None, conversation=Non
     # badge" (e.g. a live "Alice started a call" prompt) in the same single fan-out.
     push(ids, event or {'type': 'notification'})
     return len(ids)
+
+
+def system_user():
+    """The sender of automatic notices ("Hubbly added credit to your account"). Cannot log in, and its name cannot be registered
+    (usernames are letters, numbers and underscores)."""
+    from apps.accounts.models import User
+    u = User.objects.filter(username='hubbly.system').first()
+    if u is None:
+        u = User.objects.create_user(username='hubbly.system', email='system@hubbly.invalid', password=None, first_name='Hubbly', is_active=False)
+    return u

@@ -25,6 +25,11 @@ class Notification(models.Model):
         'payment_received': 'paid for your listing',
         'payment_confirmed': 'confirmed your payment',
         'payment_reversed': 'had a payment reversed on your listing',
+        'fin_funded': 'placed a PRACTICE order on your listing (play money: do not hand over goods)',
+        'fin_shipped': 'marked your practice order as shipped',
+        'fin_released': 'released the practice payment on an order',
+        'fin_refunded': 'cancelled or refunded a practice order',
+        'fin_disputed': 'opened a dispute on a practice order',
         'credits_added': 'added credit to your account',
         'credits_reversed': 'took back credit because a top-up payment was reversed',
     }

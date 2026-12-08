@@ -14,9 +14,9 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from apps.accounts.models import User
 from apps.marketplace.models import Listing
 from apps.notifications.models import Notification
+from apps.notifications.services import system_user
 from apps.payments import client as pay_client
 from apps.payments import services as pay
 from apps.payments.client import PayError
@@ -48,15 +48,6 @@ def prices() -> dict:
         if days.isdigit() and cost.isdigit() and int(days) > 0 and int(cost) > 0:
             out[int(days)] = int(cost)
     return out
-
-
-def system_user() -> User:
-    """The sender of automatic notices ("Hubbly added credit to your account"). Cannot log in, and its name cannot be registered
-    (usernames are letters, numbers and underscores)."""
-    u = User.objects.filter(username='hubbly.system').first()
-    if u is None:
-        u = User.objects.create_user(username='hubbly.system', email='system@hubbly.invalid', password=None, first_name='Hubbly', is_active=False)
-    return u
 
 
 def _tell(user, verb):

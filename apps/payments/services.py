@@ -14,6 +14,7 @@ from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from apps.friends.services import is_blocked_between
+from apps.marketplace import offers as offer_rules
 from apps.marketplace.models import Listing, Offer
 from apps.notifications.services import notify, notify_many
 from apps.posts.models import SavedPost
@@ -97,10 +98,7 @@ def import_sms(seller, text: str):
 
 
 # ---------------------------------------------------------------------------------------------------------------- buyer
-def _expected_amount(listing: Listing, buyer) -> Decimal:
-    """What this buyer owes: the offer the seller accepted from them, otherwise the asking price."""
-    offer = Offer.objects.filter(listing=listing, buyer=buyer, status=Offer.ACCEPTED).order_by('-id').first()
-    return offer.amount if offer else listing.price
+_expected_amount = offer_rules.agreed_price
 
 
 def checkout(listing: Listing, buyer) -> Payment:

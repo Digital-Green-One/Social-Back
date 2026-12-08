@@ -24,3 +24,8 @@ def get(name: str) -> Provider:
 
 def available() -> list:
     return [n for n, c in REGISTRY.items() if not (c.practice_only and live())]
+
+
+def custody_available() -> bool:
+    """Is there a real provider that holds each person's funds under its own licence? Without one, a wallet cannot hold real money."""
+    return any(c.custody and not c.practice_only for c in REGISTRY.values())

@@ -20,6 +20,12 @@ from .models import Listing, Offer
 MAX_AMOUNT = Decimal('9999999999.99')    # Offer.amount is max_digits=12, decimal_places=2
 
 
+def agreed_price(listing: Listing, buyer) -> Decimal:
+    """What this buyer owes: the offer the seller accepted from them, otherwise the asking price. The one place that answers it."""
+    offer = Offer.objects.filter(listing=listing, buyer=buyer, status=Offer.ACCEPTED).order_by('-id').first()
+    return offer.amount if offer else listing.price
+
+
 class OfferInputSerializer(serializers.Serializer):
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'), max_value=MAX_AMOUNT)
     message = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')

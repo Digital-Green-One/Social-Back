@@ -9,15 +9,19 @@ def new_ref(prefix: str = 'fi') -> str:
     return f'{prefix}_' + uuid.uuid4().hex[:24]
 
 
+def new_order_ref() -> str:
+    return new_ref('fo')
+
+
 class Account(models.Model):
     """A place money is counted. Hubbly's ledger is a *mirror*: real money is held by providers (bKash, a gateway, a licensed partner),
     never by Hubbly. A WALLET is what Hubbly owes a user on a provider's behalf (never negative); a CLEARING account is the matching
     counter-side, one per provider, and goes negative by exactly what that provider is holding for us. Every journal sums to zero, so
     all balances together always sum to zero."""
-    WALLET, CLEARING, FEES = 'wallet', 'clearing', 'fees'
-    KINDS = [WALLET, CLEARING, FEES]
+    WALLET, CLEARING, FEES, HOLD = 'wallet', 'clearing', 'fees', 'hold'
+    KINDS = [WALLET, CLEARING, FEES, HOLD]       # HOLD: what one open order has set aside (never negative)
 
-    code = models.CharField(max_length=60, unique=True)         # user:12:wallet, provider:fake:clearing, platform:fees
+    code = models.CharField(max_length=80, unique=True)         # user:12:wallet:BDT, provider:fake:clearing:BDT, order:fo_x:hold:BDT
     kind = models.CharField(max_length=10, choices=[(k, k) for k in KINDS])
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name='fintech_accounts')
     currency = models.CharField(max_length=3, default='BDT')
@@ -27,7 +31,7 @@ class Account(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['user', 'kind', 'currency'], condition=Q(kind='wallet'), name='one_wallet_per_user_currency'),
-            models.CheckConstraint(condition=~Q(kind='wallet') | Q(balance__gte=0), name='wallet_never_negative'),
+            models.CheckConstraint(condition=~Q(kind__in=['wallet', 'hold']) | Q(balance__gte=0), name='wallet_never_negative'),
         ]
 
 
@@ -84,3 +88,58 @@ class FakeCharge(models.Model):
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=3, default='BDT')
     state = models.CharField(max_length=10, default='open')          # open | paid | failed
+
+
+class FintechProfile(models.Model):
+    """Per-person wallet settings. `practice` = "I take part in practice (play-money) purchases". Practice money never reaches real
+    listings or reviews, and only people who both switched it on can trade with it."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='fintech_profile')
+    practice = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class WebhookReceipt(models.Model):
+    """Provider events already processed (written after success, so an event that crashed is retried, not dropped)."""
+    provider = models.CharField(max_length=20)
+    event_id = models.CharField(max_length=80)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['provider', 'event_id'], name='one_receipt_per_provider_event')]
+
+
+class Order(models.Model):
+    """A purchase paid from the buyer's wallet, with the money set aside (a HOLD account) until the buyer confirms, a deadline passes, or
+    staff decide a dispute.   funded -> shipped -> released;  funded|shipped -> refunded;  shipped -> disputed -> released|refunded.
+    A *practice* order (play money) never touches the real listing: no sold status, no sold-to, no verified purchase."""
+    FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED = 'funded', 'shipped', 'released', 'refunded', 'disputed'
+    STATUSES = [FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED]
+    LIVE = [FUNDED, SHIPPED, DISPUTED]          # the money is still set aside
+
+    listing = models.ForeignKey('marketplace.Listing', null=True, on_delete=models.SET_NULL, related_name='fintech_orders')
+    title = models.CharField(max_length=120)                      # kept if the listing is later deleted
+    buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
+    seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    currency = models.CharField(max_length=3, default='BDT')
+    funding = models.CharField(max_length=10, default='wallet')   # 'direct' (seller paid directly, verified) arrives with the next step
+    practice = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=FUNDED)
+    ref = models.CharField(max_length=40, unique=True, default=new_order_ref)
+    request_key = models.CharField(max_length=80, unique=True)    # "<buyer id>:<request id>": a double click cannot fund twice
+    deadline_at = models.DateTimeField(null=True, blank=True)     # funded: seller must ship by then (else refund); shipped: auto-release
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+    dispute_reason = models.CharField(max_length=500, blank=True)
+    resolution_note = models.CharField(max_length=500, blank=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [
+            models.UniqueConstraint(fields=['listing'], condition=Q(status__in=['funded', 'shipped', 'disputed']), name='one_live_order_per_listing'),
+            models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_order_amount_positive'),
+        ]

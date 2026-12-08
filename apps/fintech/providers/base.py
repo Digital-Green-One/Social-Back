@@ -26,6 +26,7 @@ class VerifyResult:
 class Provider:
     name = 'base'
     practice_only = False        # True: never allowed when real money is switched on
+    custody = False              # True: a licensed partner holds each person's funds, so a Hubbly wallet may mirror them in live mode
 
     def start(self, intent) -> StartResult:
         raise NotImplementedError
@@ -33,3 +34,8 @@ class Provider:
     def verify(self, intent) -> VerifyResult:
         """Ask the provider itself (server to server) what happened. Never read the answer from the browser's return trip."""
         raise NotImplementedError
+
+    def parse_webhook(self, body: bytes, headers) -> tuple:
+        """Check the provider's signature over the raw body and return (event_id, provider_ref). Raise ProviderError when it is not genuine.
+        The caller then asks the provider (`verify`) what really happened: the payload's own status and amount are never trusted."""
+        raise ProviderError('This provider does not send webhooks.', 'NO_WEBHOOK')

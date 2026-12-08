@@ -267,6 +267,11 @@ if TESTING:
 FINTECH_TOPUP_MIN = int(os.environ.get('FINTECH_TOPUP_MIN', '50'))
 FINTECH_TOPUP_MAX = int(os.environ.get('FINTECH_TOPUP_MAX', '50000'))
 FINTECH_MAX_BALANCE = int(os.environ.get('FINTECH_MAX_BALANCE', '200000'))
+FINTECH_CURRENCY = os.environ.get('FINTECH_CURRENCY', 'BDT')
+FINTECH_FEE_PERCENT = os.environ.get('FINTECH_FEE_PERCENT', '2.0')            # taken from the seller's side when an order is released
+FINTECH_SHIP_DAYS = int(os.environ.get('FINTECH_SHIP_DAYS', '7'))             # a seller who has not shipped by then: the buyer is refunded
+FINTECH_RELEASE_DAYS = int(os.environ.get('FINTECH_RELEASE_DAYS', '7'))       # a buyer who has not confirmed or disputed by then: the seller is paid
+FINTECH_WEBHOOK_SECRET = os.environ.get('FINTECH_WEBHOOK_SECRET', '')         # signs the practice provider's webhooks (real providers have their own)
 
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')

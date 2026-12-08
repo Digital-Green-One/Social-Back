@@ -1,4 +1,9 @@
+import hashlib
+import hmac
+import json
 from decimal import Decimal
+
+from django.conf import settings
 
 from apps.fintech.models import FakeCharge
 
@@ -29,3 +34,14 @@ class FakeProvider(Provider):
             if amount is not None:
                 c.amount = amount                    # lets tests play a provider that reports a different amount
             c.save(update_fields=['state', 'amount'])
+
+    def parse_webhook(self, body, headers):
+        secret = settings.FINTECH_WEBHOOK_SECRET
+        got = headers.get('X-Fake-Signature', '')
+        if not secret or not got or not hmac.compare_digest(hmac.new(secret.encode(), body, hashlib.sha256).hexdigest(), got):
+            raise ProviderError('Bad signature.', 'BAD_SIGNATURE')
+        try:
+            data = json.loads(body)
+            return str(data['id']), str(data['provider_ref'])
+        except (ValueError, KeyError, TypeError):
+            raise ProviderError('Malformed event.', 'BAD_EVENT')
