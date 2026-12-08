@@ -166,8 +166,15 @@ REST_FRAMEWORK = {
         'group_chat': '100000/min' if TESTING else os.environ.get('GROUP_CHAT_THROTTLE', '30/hour'),
         # Sending a verification email costs real money and can annoy a stranger: very slow.
         'email': '100000/min' if TESTING else os.environ.get('EMAIL_THROTTLE', '5/hour'),
+        # Link previews for people who are not signed in (shared links in chats and feeds): reads of single public items.
+        'public': '100000/min' if TESTING else os.environ.get('PUBLIC_THROTTLE', '600/min'),
     },
 }
+
+# Link previews (ADR 0017): a few sign-in-free endpoints (/api/public/...) that give the web server the title, picture and price of
+# PUBLIC items so a shared link shows a card in WhatsApp, Facebook, Google and so on. Nothing else is ever exposed to a
+# visitor who is not signed in. PUBLIC_PREVIEWS=false switches them off (the web pages then use their generic title).
+PUBLIC_PREVIEWS = os.environ.get('PUBLIC_PREVIEWS', 'true').lower() == 'true'
 
 # Failed sign-ins allowed per account name before it is locked for the window (seconds). Counted per account, not per
 # address, because the address can be forged behind the Next.js proxy (see LoginView).

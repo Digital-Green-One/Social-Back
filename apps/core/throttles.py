@@ -1,4 +1,4 @@
-from rest_framework.throttling import UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
 
 class WriteThrottle(UserRateThrottle):
@@ -22,3 +22,8 @@ class EmailThrottle(UserRateThrottle):
     """Anything that makes the server send an email on request (resending a verification link), per user."""
     scope = 'email'
 
+
+class PublicThrottle(AnonRateThrottle):
+    """The sign-in-free preview endpoints (apps/core/public.py), per address. The web server asks on behalf of crawlers and
+    forwards their address, so the limit is generous: it only has to stop someone walking every id."""
+    scope = 'public'

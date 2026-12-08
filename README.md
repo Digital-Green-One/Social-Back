@@ -33,7 +33,7 @@ Log in at the web app (`http://localhost:3100` or wherever you run it) or with `
 
 ## Tests
 ```bash
-.venv/bin/python manage.py test      # 223 tests (SQLite by default; CI runs them on PostgreSQL)
+.venv/bin/python manage.py test      # 403 tests (SQLite by default; CI runs them on PostgreSQL)
 ```
 
 ## Project layout
@@ -68,7 +68,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
-`REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user), `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` / `EMAIL_ENABLED` / `EMAIL_THROTTLE` and `EMAIL_DIGEST_GRACE_MINUTES` / `EMAIL_DIGEST_MIN_GAP_MINUTES` / `EMAIL_DIGEST_WINDOW_HOURS` (email, off until credentials are set), `FRONTEND_URL` (the address inside emailed links).
+`REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user), `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` / `EMAIL_ENABLED` / `EMAIL_THROTTLE` and `EMAIL_DIGEST_GRACE_MINUTES` / `EMAIL_DIGEST_MIN_GAP_MINUTES` / `EMAIL_DIGEST_WINDOW_HOURS` (email, off until credentials are set), `PUBLIC_PREVIEWS` and `PUBLIC_THROTTLE` (link previews), `FRONTEND_URL` (the address inside emailed links).
 
 ## Production checklist
 - `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
@@ -76,6 +76,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
 - Email is optional: set `EMAIL_HOST`, `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` (see `.env.example`) to switch on verification links and digest emails, and run `python manage.py send_notification_emails` every few minutes (cron, or the compose `mailer` service). Until then nothing is sent and nothing asks for it ([ADR 0016](docs/adr/0016-optional-email.md)). Adds migrations (`accounts.0002`, `notifications.0007`): run `manage.py migrate`; existing accounts are marked verified so nobody is locked out.
+- **Link previews** ([ADR 0017](docs/adr/0017-link-previews.md)): shared listing, post and profile links show a title, price and picture in chat apps and search results, from three public endpoints under `/api/public/` (`PUBLIC_PREVIEWS=false` switches them off).
 - Not included: full-text search engine, video transcoding, payments.
 
 ## Safety, moderation and account lifecycle
@@ -103,7 +104,7 @@ CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and th
 |---|---|
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Problem, stakeholders, functional and non-functional requirements with IDs, risks and abuse cases, assumptions, traceability to code and tests |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the pieces fit |
-| [docs/adr/](docs/adr) | Ten decision records (one visibility function, subqueries over join aggregates, canonical friendships, verified-interaction reviews, listing-is-a-post, WebSockets with Channels, WebRTC calls, mesh group calls, camera/screen switching and call-started notifications, group chats and the call rooms inside them) |
+| [docs/adr/](docs/adr) | Seventeen decision records (one visibility function, subqueries over join aggregates, canonical friendships, verified-interaction reviews, listing-is-a-post, WebSockets with Channels, WebRTC calls, mesh group calls, camera/screen switching and call-started notifications, group chats and the call rooms inside them, object storage and file kinds, reels, follow and seller identity, friend lists in SQL, offers / sold-to / seller stats, optional email, link previews) |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Measured at 30k posts on PostgreSQL: a profiled bug that made explore 11x faster, and what is still slow |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Where to add features and the real-world problem each solves |
 

@@ -51,10 +51,11 @@ there is no CORS to configure and uploaded files load from the same origin.
 12. **Follow is one small table and a subquery; a seller is a profile with listings.** Followed people's posts reach your feed through `visible_posts` (so privacy is unchanged) and neither the follow list nor the friend list is ever loaded into Python ([ADR 0014](adr/0014-friend-lists-in-sql.md)); the profile shows `seller` counts and a Shop tab, with no second account type ([ADR 0013](adr/0013-follow-and-seller-identity.md)).
 13. **Offers and "sold to" turn chat haggling into a record.** A buyer's offer, the seller's answer and the buyer the seller names when marking a listing sold are small tables and one nullable column; a named buyer can leave a "verified purchase" review, and the seller sees their own numbers in one constant-query endpoint ([ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md)).
 14. **Email is optional and never in the request path's way.** One sender that does nothing without credentials and never raises; verification by signed link; unread-since digests sent by a scheduled command, not inside requests ([ADR 0016](adr/0016-optional-email.md)).
+15. **Shared links get cards from three public endpoints and server-rendered page heads.** Only public, personal, visible content, uniform 404 for the rest, throttled and switchable ([ADR 0017](adr/0017-link-previews.md)).
 
 ## Frontend (`social-web`)
 
-- App Router, all data pages are client components (`useParams` / `useSearchParams` inside `<Suspense>`).
+- App Router, all data pages are client components (`useParams` / `useSearchParams` inside `<Suspense>`). The one exception is the `<head>`: small server layouts next to the listing, post and profile pages fill the link-preview tags from the public API (`src/lib/serverMeta.ts`, [ADR 0017](adr/0017-link-previews.md)).
 - `src/lib/api.ts`: one `api()` helper – Bearer token, **one shared in-flight token refresh** on 401 then a single retry, DRF error
   flattening, cursor URLs normalised so they work through the proxy.
 - `src/components`: PostCard (reactions, share, save, report, media grid), Comments (threaded), Composer, StoriesBar/Viewer, InfiniteList.

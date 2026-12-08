@@ -93,6 +93,7 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | P-03 | Password reset by single-use expiring link; identical response for known and unknown emails | M | `tests/test_lifecycle.py` |
 | P-04 | User can export their data and delete their account (password required; refuses to orphan a community group; hands their group chats on, deleting emptied ones) | M | `tests/test_lifecycle.py`, `ManagingMembersTests` |
 | P-05 | **Email never blocks or breaks the app**: with no credentials nothing is sent; a mail-server failure does not fail sign-up or reset; digests mention only unread things, at most one an hour, never from blocked senders, and every one can be unsubscribed from | M | `apps/core/mail.py`, `apps/notifications/digest.py`; `tests/test_email.py`; [ADR 0016](adr/0016-optional-email.md) |
+| P-06 | A public listing, post or profile has a **link preview card** for people and programs that are not signed in; **nothing non-public ever appears** in it (friends-only, group, hidden, shared and deactivated content answer 404, identical to a missing item) | M | `apps/core/public.py`; `tests/test_public_previews.py`; [ADR 0017](adr/0017-link-previews.md) |
 
 ## 4. Non-functional requirements
 
