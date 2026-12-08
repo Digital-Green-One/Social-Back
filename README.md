@@ -68,14 +68,15 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
-`REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user).
+`REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user), `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` / `EMAIL_ENABLED` / `EMAIL_THROTTLE` and `EMAIL_DIGEST_GRACE_MINUTES` / `EMAIL_DIGEST_MIN_GAP_MINUTES` / `EMAIL_DIGEST_WINDOW_HOURS` (email, off until credentials are set), `FRONTEND_URL` (the address inside emailed links).
 
 ## Production checklist
 - `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
 - Serve `MEDIA_ROOT` from nginx or object storage (Django only serves media when `DEBUG=true`); consider re-encoding uploads / virus scanning.
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.
-- Not included: email verification, full-text search engine, video transcoding, payments.
+- Email is optional: set `EMAIL_HOST`, `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` (see `.env.example`) to switch on verification links and digest emails, and run `python manage.py send_notification_emails` every few minutes (cron, or the compose `mailer` service). Until then nothing is sent and nothing asks for it ([ADR 0016](docs/adr/0016-optional-email.md)). Adds migrations (`accounts.0002`, `notifications.0007`): run `manage.py migrate`; existing accounts are marked verified so nobody is locked out.
+- Not included: full-text search engine, video transcoding, payments.
 
 ## Safety, moderation and account lifecycle
 - **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,

@@ -25,8 +25,11 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
 | `POST /auth/refresh/` `{refresh}` | 200 `{access,refresh}` (refresh tokens rotate: store the new one) |
 | `POST /auth/logout/` `{refresh}` | 204 |
 | `POST /auth/password/` `{old_password,new_password,refresh?}` | 204. Every other session is revoked; send your own `refresh` token to stay signed in on this device (omit it and all sessions, this one included, must sign in again). |
+| `POST /auth/verify-email/` `{token}` (no login; from the emailed link) | 204 (also when already verified) · 400 `{detail}` for a bad, expired (3 days) or foreign token |
+| `POST /auth/verify-email/resend/` | 204 (also when already verified) · 400 `{detail:"Email is not set up on this server yet."}` without email credentials · 429 after 5 an hour (`EMAIL_THROTTLE`) |
+| `POST /auth/unsubscribe/` `{token}` (no login; from a digest email) | 204 and `email_notifications` becomes false · 400 for a bad token. The token never expires |
 
-**Me** = Mini user + `email, bio, location, workplace, education, website, birthday (YYYY-MM-DD|null), cover, date_joined`.
+**Me** = Mini user + `email, bio, location, workplace, education, website, birthday (YYYY-MM-DD|null), cover, date_joined, email_verified, email_notifications, can_verify_email`. `can_verify_email` is false when the server has no email credentials (the page then never asks for a verification); `email_notifications` (default true) is the one writable email field: `PATCH /users/me/ {email_notifications}`. Accounts that existed before email was introduced were marked verified by the migration. See [ADR 0016](docs/adr/0016-optional-email.md).
 
 ## Users
 | | |
@@ -104,6 +107,7 @@ Conditions: `new, like_new, good, fair`. Categories: Electronics, Vehicles, Prop
 `min_price` / `max_price` must be finite numbers between 0 and 9999999999.99, otherwise `400` (never `500`).
 When a listing's `status` becomes `sold`, or its `price` drops while still `available`, everyone who **saved** it is notified (verbs `listing_sold`, `price_drop`); blocked users are skipped.
 **Offers and "sold to"** ([ADR 0015](docs/adr/0015-offers-sold-to-and-seller-stats.md)): `Offer = {id, listing_id, buyer: Mini, amount, currency, message, status, created_at, updated_at}`, `status` = `pending | accepted | declined | withdrawn | closed` (closed: the listing sold while it was pending). One pending offer per buyer and listing: offering again changes it. `deal` on the listing detail = `{my_offer: Offer|null, pending_offers: n, sold_to: Mini|null, bought_by_me: bool}` (`pending_offers` and `sold_to` are filled for the seller only, `my_offer` for a buyer only). `PATCH {status: "sold", sold_to: <user id>|null}`: the buyer must have made an offer or messaged the seller (`400` otherwise); `sold_to` without `status: sold` is `400`; setting the listing back to `available` clears the buyer; marking it sold closes pending offers. Verbs: `offer_received` (to the seller), `offer_accepted`, `offer_declined`, `sold_to_you` (to the buyer; savers are told `listing_sold`, except the buyer).
+With email set up, creating a listing needs a verified address: `403 {detail}` until then.
 
 ## Seller reviews (trust between strangers)
 A review needs a **two-way conversation**: both people have written in their chat (see docs/adr/0004), **or** the seller named the reviewer as the buyer of one of their listings (`sold_to`, a "verified purchase"). One review per reviewer/seller; saving again edits it.
@@ -226,7 +230,7 @@ Effects (both directions): neither can see the other's posts, comments, stories,
 ## Password reset (no login needed; throttled)
 | | |
 |---|---|
-| `POST /auth/password-reset/` `{email}` | **Always 204** (never reveals whether the email exists). Emails a link `<FRONTEND_URL>/reset-password?uid=<uid>&token=<token>` (in dev the email is printed in the API terminal). |
+| `POST /auth/password-reset/` `{email}` | **Always 204** (never reveals whether the email exists). Emails a link `<FRONTEND_URL>/reset-password?uid=<uid>&token=<token>` (in dev the email is printed in the API terminal; with email set up it is sent, and a failure to send never changes the answer). |
 | `POST /auth/password-reset/confirm/` `{uid, token, new_password}` | 204 on success (all existing sessions are revoked). 400 `{detail:"This reset link is invalid or has expired."}` or `{new_password:[...]}` |
 
 ## Account deletion & data export (GDPR-style)

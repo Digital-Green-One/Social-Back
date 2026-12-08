@@ -32,6 +32,7 @@ class Notification(models.Model):
     # A group chat ("Alice started a call in Weekend trip"): set instead of `group` when the place is a chat, not a community.
     conversation = models.ForeignKey('chat.Conversation', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     read = models.BooleanField(default=False)
+    emailed_at = models.DateTimeField(null=True, blank=True)    # when it went out in a digest email (None: not yet / never)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

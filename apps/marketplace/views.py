@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.serializers import MiniUserSerializer
 from apps.chat.models import Message
+from apps.core.mail import mail_enabled
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
 from apps.moderation.spam import check_post
@@ -73,6 +74,8 @@ class ListingListCreateView(APIView):
 
     @transaction.atomic
     def post(self, request):
+        if mail_enabled() and not request.user.email_verified:        # only once the server can actually send the link
+            raise PermissionDenied('Verify your email address to sell. Check your inbox for the link, or resend it from the banner.')
         s = ListingInputSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data

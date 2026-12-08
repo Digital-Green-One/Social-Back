@@ -50,6 +50,7 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | T-06 | A buyer can **make, change and withdraw an offer** on an available listing (one pending offer each); the seller accepts or declines; only the two of them see it | S | `apps/marketplace/offers.py`; `tests/test_offers.py`; [ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md) |
 | T-07 | A seller can mark a listing **sold to a named buyer** (someone who made an offer or wrote to them); that buyer may then review without the chat and the review shows **verified purchase** | S | `Listing.sold_to`, `reviews/services.py`; `tests/test_offers.py` |
 | T-08 | A seller sees **their own numbers** (views, saves, messages, offers per listing and in total); the cost does not grow with the number of listings | S | `SellerStatsView`; `tests/test_offers.py::SellerStatsTests` |
+| T-09 | Creating a listing needs a **verified email address** once the server can send email; with no email set up nobody is asked | S | `apps/marketplace/views.py`; `tests/test_email.py`; [ADR 0016](adr/0016-optional-email.md) |
 
 ### Live communication
 | ID | Requirement | P | Evidence |
@@ -91,6 +92,7 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | P-02 | Uploaded photos have EXIF/GPS removed | M | `sanitize_image`; mutation-checked test |
 | P-03 | Password reset by single-use expiring link; identical response for known and unknown emails | M | `tests/test_lifecycle.py` |
 | P-04 | User can export their data and delete their account (password required; refuses to orphan a community group; hands their group chats on, deleting emptied ones) | M | `tests/test_lifecycle.py`, `ManagingMembersTests` |
+| P-05 | **Email never blocks or breaks the app**: with no credentials nothing is sent; a mail-server failure does not fail sign-up or reset; digests mention only unread things, at most one an hour, never from blocked senders, and every one can be unsubscribed from | M | `apps/core/mail.py`, `apps/notifications/digest.py`; `tests/test_email.py`; [ADR 0016](adr/0016-optional-email.md) |
 
 ## 4. Non-functional requirements
 

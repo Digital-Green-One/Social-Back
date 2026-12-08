@@ -21,6 +21,9 @@ auth_urlpatterns = [
     path('login/', views.LoginView.as_view()),
     path('logout/', views.LogoutView.as_view()),
     path('password/', views.PasswordChangeView.as_view()),
+    path('verify-email/', views.VerifyEmailView.as_view()),
+    path('verify-email/resend/', views.ResendVerificationView.as_view()),
+    path('unsubscribe/', views.UnsubscribeView.as_view()),
     path('password-reset/', views.PasswordResetRequestView.as_view()),
     path('password-reset/confirm/', views.PasswordResetConfirmView.as_view()),
 ]

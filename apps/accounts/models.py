@@ -15,6 +15,12 @@ class User(AbstractUser):
     education = models.CharField(max_length=100, blank=True)
     website = models.URLField(blank=True)
     birthday = models.DateField(null=True, blank=True)
+    # Email: confirmed by following a link we send (only possible when the server has email credentials). Accounts that existed
+    # before this was added count as verified (the migration marks them).
+    email_verified = models.BooleanField(default=False)
+    # Digest emails about unread notifications and messages; `last_digest_at` spaces them out (see send_notification_emails).
+    email_notifications = models.BooleanField(default=True)
+    last_digest_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [

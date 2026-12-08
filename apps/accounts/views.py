@@ -6,7 +6,6 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import Http404
@@ -21,15 +20,18 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.core.mail import mail_enabled, send_email
 from apps.core.mixins import ListWithContextMixin
+from apps.core.throttles import EmailThrottle
 from apps.friends import services as friend_services
 from apps.communities.models import Membership
 from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
+from . import emailtokens
 from .models import User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
                           PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
-                          RegisterSerializer, UserWithStatusSerializer)
+                          RegisterSerializer, TokenSerializer, UserWithStatusSerializer)
 
 
 DUMMY_HASH = make_password('not-a-real-password')
@@ -48,11 +50,64 @@ class AuthThrottleMixin:
     authentication_classes = []
 
 
+def send_verification_email(user):
+    """Email the verification link. Does nothing (returns False) when the server has no email credentials."""
+    return send_email(
+        user.email, 'Confirm your email address for Hubbly',
+        f"Hi {user.first_name or user.username},\n\nConfirm your email address to finish setting up your Hubbly account "
+        f"(the link works for 3 days):\n{emailtokens.verify_link(user)}\n\nIf you did not create this account, ignore this email.")
+
+
 class RegisterView(AuthThrottleMixin, APIView):
     def post(self, request):
         s = RegisterSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        return token_response(s.save(), 201)
+        user = s.save()
+        send_verification_email(user)       # a no-op without email credentials; a failure never fails the sign-up
+        return token_response(user, 201)
+
+
+class VerifyEmailView(AuthThrottleMixin, APIView):
+    """`POST {token}`: confirm the address the link was sent to. Needs no login (the link is opened from an inbox)."""
+
+    def post(self, request):
+        s = TokenSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = emailtokens.user_from_verify_token(s.validated_data['token'])
+        if user is None:
+            return Response({'detail': 'This link is invalid or has expired. Ask for a new one from your account.'}, status=400)
+        if not user.email_verified:
+            user.email_verified = True
+            user.save(update_fields=['email_verified'])
+        return Response(status=204)
+
+
+class ResendVerificationView(APIView):
+    """`POST`: send me a fresh verification link."""
+    throttle_classes = [EmailThrottle]
+
+    def post(self, request):
+        if request.user.email_verified:
+            return Response(status=204)
+        if not mail_enabled():
+            return Response({'detail': 'Email is not set up on this server yet.'}, status=400)
+        send_verification_email(request.user)
+        return Response(status=204)
+
+
+class UnsubscribeView(AuthThrottleMixin, APIView):
+    """`POST {token}` from the link in a digest email: stop the digests. Needs no login."""
+
+    def post(self, request):
+        s = TokenSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = emailtokens.user_from_unsubscribe_token(s.validated_data['token'])
+        if user is None:
+            return Response({'detail': 'This link is not valid.'}, status=400)
+        if user.email_notifications:
+            user.email_notifications = False
+            user.save(update_fields=['email_notifications'])
+        return Response(status=204)
 
 
 def _failure_key(login):
@@ -254,11 +309,12 @@ class PasswordResetRequestView(AuthThrottleMixin, APIView):
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)   # single-use: changes when the password changes
             link = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
-            send_mail(
-                'Reset your Hubbly password',
+            # Through the configured backend (the console in development, SMTP once credentials are set). A mail-server failure is
+            # logged and swallowed: the answer must be the same 204 whether or not the address exists or the email could go out.
+            send_email(
+                user.email, 'Reset your Hubbly password',
                 f"Hi {user.first_name or user.username},\n\nUse this link to choose a new password "
-                f"(valid for 1 hour):\n{link}\n\nIf you did not ask for this, ignore this email.",
-                settings.DEFAULT_FROM_EMAIL, [user.email])
+                f"(valid for 1 hour):\n{link}\n\nIf you did not ask for this, ignore this email.", require_enabled=False)
         return Response(status=204)   # identical answer whether or not the email exists
 
 

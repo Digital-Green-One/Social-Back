@@ -65,7 +65,7 @@ class Command(BaseCommand):
         users, api = {}, {}
         for username, first, last, bio, city, work in PEOPLE:
             u = User.objects.create_user(username=username, email=f'{username}@example.com', password=PASSWORD,
-                                         first_name=first, last_name=last, bio=bio, location=city, workplace=work)
+                                         first_name=first, last_name=last, bio=bio, location=city, workplace=work, email_verified=True)
             users[username] = u
             api[username] = APIClient(SERVER_NAME='localhost')
             api[username].force_authenticate(u)
@@ -151,7 +151,7 @@ class Command(BaseCommand):
         # moderation demo: a staff account, user reports and an automatic spam flag
         if not User.objects.filter(username='moderator').exists():
             User.objects.create_user(username='moderator', email='moderator@example.com', password=PASSWORD,
-                                     first_name='Morgan', last_name='(staff)', is_staff=True)
+                                     first_name='Morgan', last_name='(staff)', is_staff=True, email_verified=True)
         api['bob'].post(f'/api/posts/{p4}/report/', {'reason': 'other', 'details': 'Off-topic for this feed'}, format='json')
         api['carla'].post(f'/api/posts/{p4}/report/', {'reason': 'spam', 'details': 'Looks like engagement bait'}, format='json')
         spam_text = 'Click here to win a free phone!!! limited offer, visit my page now'

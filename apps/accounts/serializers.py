@@ -43,9 +43,17 @@ class MeSerializer(MiniUserSerializer):
         model = User
         fields = MiniUserSerializer.Meta.fields + [
             'email', 'bio', 'location', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
-            'is_staff', 'is_superuser',
+            'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
         ]
         read_only_fields = fields
+
+    can_verify_email = serializers.SerializerMethodField()
+
+    def get_can_verify_email(self, obj):
+        """Is there a way to verify at all? False when the server has no email credentials, so the page never nags for something
+        impossible."""
+        from apps.core.mail import mail_enabled
+        return mail_enabled()
 
 
 class MeUpdateSerializer(serializers.ModelSerializer):
@@ -59,7 +67,7 @@ class MeUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['first_name', 'last_name', 'bio', 'location', 'workplace', 'education', 'website', 'birthday',
-                  'avatar', 'cover', 'remove_avatar', 'remove_cover']
+                  'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
 
     def validate_first_name(self, v):
         if not v.strip():
@@ -120,6 +128,10 @@ class RegisterSerializer(serializers.Serializer):
 
     def create(self, validated):
         return User.objects.create_user(**validated)
+
+
+class TokenSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=500)
 
 
 class LoginSerializer(serializers.Serializer):

@@ -164,6 +164,8 @@ REST_FRAMEWORK = {
         'write': '100000/min' if TESTING else os.environ.get('WRITE_THROTTLE', '120/min'),
         # Making a group chat or adding people to one puts strangers in front of other people: slower than ordinary writes.
         'group_chat': '100000/min' if TESTING else os.environ.get('GROUP_CHAT_THROTTLE', '30/hour'),
+        # Sending a verification email costs real money and can annoy a stranger: very slow.
+        'email': '100000/min' if TESTING else os.environ.get('EMAIL_THROTTLE', '5/hour'),
     },
 }
 
@@ -194,14 +196,28 @@ if not DEBUG:
         SECURE_HSTS_SECONDS = 31536000
         SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
-# Email (password reset). Dev default prints emails to the API terminal; set EMAIL_HOST etc. for real SMTP.
-EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.console.EmailBackend')
+# Email. Real sending needs credentials: set EMAIL_HOST, EMAIL_HOST_USER and EMAIL_HOST_PASSWORD (and EMAIL_PORT / EMAIL_USE_TLS /
+# DEFAULT_FROM_EMAIL for your provider). Until they are set the server sends nothing: the email features (verification links,
+# notification digests) switch themselves off and the app works without them. Password reset still prints its link in the API
+# terminal in development, as before. EMAIL_ENABLED=false forces email off even when the credentials are present.
 EMAIL_HOST = os.environ.get('EMAIL_HOST', 'localhost')
-EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '25'))
+EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587' if os.environ.get('EMAIL_HOST') else '25'))
 EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
-EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'false').lower() == 'true'
+EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true' if os.environ.get('EMAIL_HOST') else 'false').lower() == 'true'
+EMAIL_ENABLED = (os.environ['EMAIL_ENABLED'].lower() in ('1', 'true', 'yes', 'on') if 'EMAIL_ENABLED' in os.environ
+                 else bool(os.environ.get('EMAIL_HOST') and EMAIL_HOST_USER and EMAIL_HOST_PASSWORD))
+if TESTING:
+    EMAIL_ENABLED = False      # the suite must give the same result with or without credentials in the environment; tests that need email switch it on
+EMAIL_BACKEND = os.environ.get('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend' if EMAIL_ENABLED
+                               else 'django.core.mail.backends.console.EmailBackend')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'Hubbly <no-reply@hubbly.local>')
+# Digest emails (python manage.py send_notification_emails, run every few minutes by cron or the compose `mailer` service):
+# wait this long before emailing about something still unread, send a person at most one every N minutes, and never mention
+# anything older than the window (so switching email on later does not flood people with old news).
+EMAIL_DIGEST_GRACE_MINUTES = int(os.environ.get('EMAIL_DIGEST_GRACE_MINUTES', '10'))
+EMAIL_DIGEST_MIN_GAP_MINUTES = int(os.environ.get('EMAIL_DIGEST_MIN_GAP_MINUTES', '60'))
+EMAIL_DIGEST_WINDOW_HOURS = int(os.environ.get('EMAIL_DIGEST_WINDOW_HOURS', '24'))
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
 
