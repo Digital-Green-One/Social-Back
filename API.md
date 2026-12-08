@@ -21,7 +21,7 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
 | | |
 |---|---|
 | `POST /auth/register/` `{username,email,first_name,last_name,password}` | 201 `{access,refresh,user:Me}` |
-| `POST /auth/login/` `{login,password}` (login = username or email) | 200 `{access,refresh,user:Me}` · 401 on bad creds |
+| `POST /auth/login/` `{login,password}` (login = username or email) | 200 `{access,refresh,user:Me}` · 401 on bad creds · 429 after 10 failed attempts on the same account name within 15 min (`LOGIN_FAILURE_LIMIT`/`LOGIN_FAILURE_WINDOW`; whatever the source address) |
 | `POST /auth/refresh/` `{refresh}` | 200 `{access,refresh}` (refresh tokens rotate: store the new one) |
 | `POST /auth/logout/` `{refresh}` | 204 |
 | `POST /auth/password/` `{old_password,new_password,refresh?}` | 204. Every other session is revoked; send your own `refresh` token to stay signed in on this device (omit it and all sessions, this one included, must sign in again). |

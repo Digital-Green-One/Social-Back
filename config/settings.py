@@ -145,6 +145,10 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
     'DEFAULT_THROTTLE_CLASSES': ['apps.core.throttles.WriteThrottle'],
+    # How many trusted reverse proxies sit in front of the API (each one appends the address it saw to X-Forwarded-For).
+    # Unset: DRF trusts the whole header, which a client can forge. Next.js's built-in /api proxy does NOT append, so
+    # leave this unset behind it; set it only when nginx/Caddy/a load balancer in front does. See .env.example.
+    'NUM_PROXIES': int(os.environ['NUM_PROXIES']) if os.environ.get('NUM_PROXIES', '').strip() else None,
     'DEFAULT_THROTTLE_RATES': {
         'auth': '1000/min' if TESTING else os.environ.get('AUTH_THROTTLE', '30/min'),
         'write': '100000/min' if TESTING else os.environ.get('WRITE_THROTTLE', '120/min'),
@@ -152,6 +156,11 @@ REST_FRAMEWORK = {
         'group_chat': '100000/min' if TESTING else os.environ.get('GROUP_CHAT_THROTTLE', '30/hour'),
     },
 }
+
+# Failed sign-ins allowed per account name before it is locked for the window (seconds). Counted per account, not per
+# address, because the address can be forged behind the Next.js proxy (see LoginView).
+LOGIN_FAILURE_LIMIT = 1000 if TESTING else int(os.environ.get('LOGIN_FAILURE_LIMIT', '10'))
+LOGIN_FAILURE_WINDOW = int(os.environ.get('LOGIN_FAILURE_WINDOW', '900'))
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=int(os.environ.get('ACCESS_MINUTES', '30'))),

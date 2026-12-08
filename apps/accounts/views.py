@@ -1,4 +1,7 @@
+import hashlib
+
 from django.contrib.auth import password_validation
+from django.core.cache import cache
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.conf import settings
@@ -52,16 +55,36 @@ class RegisterView(AuthThrottleMixin, APIView):
         return token_response(s.save(), 201)
 
 
+def _failure_key(login):
+    return 'loginfail:' + hashlib.sha256(login.lower().encode()).hexdigest()
+
+
 class LoginView(AuthThrottleMixin, APIView):
+    """Besides the per-address `auth` throttle, failed attempts are counted per *account name* (known or not, so the
+    answer never reveals which exist). The address alone is not enough: behind the Next.js proxy it is whatever the
+    client put in X-Forwarded-For, so a script can rotate it for free. Success clears the count. The count lives in the
+    default cache (per process, like the other throttles: use a shared cache with several workers)."""
+
     def post(self, request):
         s = LoginSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         login = s.validated_data['login'].strip()
+        key = _failure_key(login)
+        if cache.get(key, 0) >= settings.LOGIN_FAILURE_LIMIT:
+            # Refused before the password is looked at, so a correct guess cannot get through while locked.
+            return Response({'detail': 'Too many failed sign-in attempts. Try again in a few minutes.'}, status=429,
+                            headers={'Retry-After': str(settings.LOGIN_FAILURE_WINDOW)})
         user = User.objects.filter(Q(username__iexact=login) | Q(email__iexact=login)).first()
         if not user:
             check_password(s.validated_data['password'], DUMMY_HASH)  # same work as a real check: no user-enumeration timing leak
         if not user or not user.is_active or not user.check_password(s.validated_data['password']):
+            if cache.add(key, 1, settings.LOGIN_FAILURE_WINDOW) is False:
+                try:
+                    cache.incr(key)
+                except ValueError:       # expired between add and incr
+                    cache.add(key, 1, settings.LOGIN_FAILURE_WINDOW)
             return Response({'detail': 'Invalid username/email or password.'}, status=401)
+        cache.delete(key)
         return token_response(user)
 
 
