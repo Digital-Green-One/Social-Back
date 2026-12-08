@@ -89,6 +89,9 @@ class PasswordChangeView(APIView):
             raise serializers.ValidationError({'new_password': list(e.messages)})
         request.user.set_password(s.validated_data['new_password'])
         request.user.save(update_fields=['password'])
+        # A changed password must end every other session (a stolen refresh token would otherwise outlive it for a
+        # week). The browser sends its own refresh token so this device stays signed in; without one, all are revoked.
+        revoke_sessions(request.user, keep=s.validated_data.get('refresh'))
         return Response(status=204)
 
 
@@ -194,9 +197,21 @@ class BlockedListView(generics.ListAPIView):
         return User.objects.filter(blocks_received__blocker=self.request.user).order_by('-blocks_received__id')
 
 
-def revoke_sessions(user):
-    """Blacklist every outstanding refresh token so all devices must log in again."""
-    for t in OutstandingToken.objects.filter(user=user):
+def revoke_sessions(user, keep=None):
+    """Blacklist every outstanding refresh token so all devices must log in again. `keep` is a refresh token string whose
+    session survives, but only if it really belongs to `user` and is still valid (anyone else's, or junk, keeps nothing)."""
+    keep_jti = None
+    if keep:
+        try:
+            token = RefreshToken(keep)
+            if str(token.get('user_id')) == str(user.pk):
+                keep_jti = token['jti']
+        except TokenError:
+            pass
+    tokens = OutstandingToken.objects.filter(user=user)
+    if keep_jti:
+        tokens = tokens.exclude(jti=keep_jti)
+    for t in tokens:
         BlacklistedToken.objects.get_or_create(token=t)
 
 

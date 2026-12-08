@@ -140,6 +140,8 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 class PasswordChangeSerializer(serializers.Serializer):
     old_password = serializers.CharField()
     new_password = serializers.CharField(max_length=128)
+    # The caller's own refresh token: that one session stays signed in, every other one is revoked. Omit it and all are.
+    refresh = serializers.CharField(required=False, allow_blank=True, write_only=True)
 
 
 class ProfileSerializer(MiniUserSerializer):

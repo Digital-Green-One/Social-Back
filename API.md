@@ -24,7 +24,7 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
 | `POST /auth/login/` `{login,password}` (login = username or email) | 200 `{access,refresh,user:Me}` · 401 on bad creds |
 | `POST /auth/refresh/` `{refresh}` | 200 `{access,refresh}` (refresh tokens rotate: store the new one) |
 | `POST /auth/logout/` `{refresh}` | 204 |
-| `POST /auth/password/` `{old_password,new_password}` | 204 |
+| `POST /auth/password/` `{old_password,new_password,refresh?}` | 204. Every other session is revoked; send your own `refresh` token to stay signed in on this device (omit it and all sessions, this one included, must sign in again). |
 
 **Me** = Mini user + `email, bio, location, workplace, education, website, birthday (YYYY-MM-DD|null), cover, date_joined`.
 
