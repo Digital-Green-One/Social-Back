@@ -388,6 +388,45 @@ class StaffTests(CreditCase):
         self.assertEqual(len(self.cs.get('/api/credits/admin/topups/').data['results']), 2)
         self.assertEqual(len(self.cs.get('/api/credits/admin/topups/?status=paid').data['results']), 1)
 
+    def old(self, topup_id, hours=72):
+        TopUp.objects.filter(pk=topup_id).update(created_at=timezone.now() - timedelta(hours=hours))
+
+    def test_abandoned_top_ups_stay_out_of_the_staff_list_and_count_unless_asked_for(self):
+        stale = self.topup(self.ca, 500)['id']                                   # never claimed, three days old
+        claimed = self.topup(self.cb, 200)['id']                                 # claimed, three days old: someone is waiting
+        self.claim(claimed, client=self.cb)
+        fresh = self.topup(self.cc, 300)['id']
+        for i in (stale, claimed):
+            self.old(i)
+        ids = lambda url: sorted(x['id'] for x in self.cs.get(url).data['results'])
+        self.assertEqual(ids('/api/credits/admin/topups/'), sorted([claimed, fresh]))
+        self.assertEqual(ids('/api/credits/admin/topups/?all=1'), sorted([stale, claimed, fresh]))
+        self.assertEqual(self.cs.get('/api/credits/admin/summary/').data['pending_topups'], 2)
+
+    def test_pasting_messages_only_rereads_claimed_top_ups_and_only_so_many(self):
+        for client, amount in ((self.ca, 500), (self.cb, 200), (self.cc, 300)):
+            self.claim(self.topup(client, amount)['id'], client=client)
+        quiet = self.client_for(self.make_user('dan'))
+        self.topup(quiet, 150)                                                    # not claimed: nothing for the service to match
+        self.fake.calls.clear()
+        self.cs.post('/api/credits/admin/sms/', {'text': 'x TrxID ZZZ999'}, format='json')
+        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == 'order'), 3)
+        self.fake.calls.clear()
+        with mock.patch('apps.credits.services.SMS_REFRESH_LIMIT', 2):
+            self.cs.post('/api/credits/admin/sms/', {'text': 'x TrxID ZZZ998'}, format='json')
+        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == 'order'), 2)
+
+    def test_opening_credits_cancels_your_own_abandoned_top_up_but_not_a_claimed_one(self):
+        stale = self.topup(self.ca, 500)['id']
+        self.old(stale)
+        self.assertIsNone(self.ca.get('/api/credits/').data['pending'])
+        self.assertEqual(TopUp.objects.get(pk=stale).status, 'cancelled')
+        self.assertEqual(self.fake.cancelled, [TopUp.objects.get(pk=stale).ref])
+        claimed = self.topup(self.ca, 300)['id']
+        self.claim(claimed)
+        self.old(claimed)
+        self.assertEqual(self.ca.get('/api/credits/').data['pending']['id'], claimed)
+
     def test_a_staff_adjustment_is_recorded_with_who_and_why(self):
         r = self.cs.post('/api/credits/admin/adjust/', {'user_id': self.amy.pk, 'amount': 120, 'note': 'Goodwill refund for ticket 42'}, format='json')
         self.assertEqual((r.status_code, r.data['amount'], r.data['balance_after']), (201, 120, 120))

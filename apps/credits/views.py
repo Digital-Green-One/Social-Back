@@ -36,6 +36,7 @@ class MyCreditsView(APIView):
     def get(self, request):
         if not services.enabled():
             return Response({'enabled': False, 'balance': 0, 'pending': None, 'entries': []})
+        services.expire_stale(request.user)
         pending = TopUp.objects.filter(user=request.user, status=TopUp.PENDING).first()
         if pending is not None:
             try:
@@ -127,15 +128,18 @@ class StaffSummaryView(StaffView):
         agg = CreditAccount.objects.aggregate(total=Sum('balance'), n=Count('pk'))
         return Response({'enabled': services.enabled(), 'outstanding': agg['total'] or 0, 'accounts': agg['n'],
                          'negative': CreditAccount.objects.filter(balance__lt=0).count(),
-                         'pending_topups': TopUp.objects.filter(status=TopUp.PENDING).count(), 'reconciles': not ledger.mismatches()})
+                         'pending_topups': services.waiting().count(), 'reconciles': not ledger.mismatches()})
 
 
 class StaffTopUpsView(StaffView):
     def get(self, request):
         status = request.query_params.get('status', TopUp.PENDING)
-        qs = TopUp.objects.select_related('user').order_by('-id')
-        if status in TopUp.STATUSES:
-            qs = qs.filter(status=status)
+        if status == TopUp.PENDING:           # the default view hides abandoned ones; ?all=1 shows them too
+            qs = services.waiting(include_stale=request.query_params.get('all') in ('1', 'true')).select_related('user').order_by('-id')
+        else:
+            qs = TopUp.objects.select_related('user').order_by('-id')
+            if status in TopUp.STATUSES:
+                qs = qs.filter(status=status)
         return Response({'results': s.TopUpSerializer(qs[:100], many=True).data})
 
 

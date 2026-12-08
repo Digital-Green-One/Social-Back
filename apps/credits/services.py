@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -25,6 +26,8 @@ from . import ledger
 from .models import Boost, CreditEntry, TopUp
 
 PLATFORM = 'platform'                 # the platform's own seller id in the payments service
+STALE_AFTER = timedelta(hours=48)     # an unclaimed top-up this old is an abandoned one: hidden from staff, cancelled when its owner next looks
+SMS_REFRESH_LIMIT = 50                # most pending top-ups re-read after a paste (the webhook is the main path; this only makes it instant)
 REQUEST_ID = re.compile(r'^[A-Za-z0-9_-]{8,40}$')
 
 
@@ -139,6 +142,26 @@ def staff_confirm(topup: TopUp, staff) -> TopUp:
     return _apply(topup, order, TopUp.SELLER)
 
 
+def waiting(include_stale: bool = False):
+    """Top-ups staff may need to act on: pending ones the person has claimed (they gave a TrxID) or started recently. Most people who start
+    a top-up never pay; those stay out of the way instead of burying the real ones."""
+    qs = TopUp.objects.filter(status=TopUp.PENDING)
+    if not include_stale:
+        qs = qs.filter(Q(trx_id__gt='') | Q(created_at__gte=timezone.now() - STALE_AFTER))
+    return qs
+
+
+def expire_stale(user) -> None:
+    """Cancel this person's abandoned top-up (never claimed, older than STALE_AFTER) so it does not wait forever."""
+    for t in TopUp.objects.filter(user=user, status=TopUp.PENDING, trx_id='', created_at__lt=timezone.now() - STALE_AFTER):
+        if enabled():
+            try:
+                pay_client.get_client().cancel(PLATFORM, t.ref)
+            except PayError:
+                pass
+        TopUp.objects.filter(pk=t.pk, status=TopUp.PENDING, trx_id='').update(status=TopUp.CANCELLED)
+
+
 def refresh(topup: TopUp) -> TopUp:
     if topup.status != TopUp.PENDING or not enabled():
         return topup
@@ -162,7 +185,7 @@ def import_sms(text: str) -> dict:
         summary = pay_client.get_client().sms(PLATFORM, messages)
     except PayError as e:
         raise pay.as_validation(e)
-    for t in TopUp.objects.filter(status=TopUp.PENDING).select_related('user'):       # the webhook is the main path; this makes it instant
+    for t in TopUp.objects.filter(status=TopUp.PENDING, trx_id__gt='').order_by('-id')[:SMS_REFRESH_LIMIT]:      # only claimed ones can be matched
         try:
             refresh(t)
         except (PayError, serializers.ValidationError):
