@@ -33,6 +33,7 @@ urlpatterns = [
     path('api/marketplace/', include('apps.marketplace.urls')),
     path('api/payments/', include('apps.payments.urls')),
     path('api/credits/', include('apps.credits.urls')),
+    path('api/fintech/', include('apps.fintech.urls')),
     path('api/stories/', include('apps.stories.urls')),
     path('api/chat/', include('apps.chat.urls')),
     path('api/notifications/', include('apps.notifications.urls')),

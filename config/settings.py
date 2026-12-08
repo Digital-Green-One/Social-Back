@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     'apps.reviews',
     'apps.payments',
     'apps.credits',
+    'apps.fintech',
 ]
 
 MIDDLEWARE = [
@@ -256,6 +257,16 @@ CREDITS_MAX_BALANCE = int(os.environ.get('CREDITS_MAX_BALANCE', '20000'))      #
 BOOST_PRICES = os.environ.get('BOOST_PRICES', '1:50,3:120,7:250')              # "days:credits,..."
 BOOST_MAX_AHEAD_DAYS = int(os.environ.get('BOOST_MAX_AHEAD_DAYS', '30'))        # a listing cannot be paid ahead further than this
 SPONSORED_COUNT = int(os.environ.get('SPONSORED_COUNT', '4'))
+
+# Fintech layer (ADR 0020): Hubbly orchestrates and records; real providers hold and move the money. Off by default. FINTECH_MODE=practice uses
+# play money (a practice provider); 'live' refuses the practice provider and needs a real provider to be configured.
+FINTECH_ENABLED = os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 'true', 'yes', 'on')
+FINTECH_MODE = os.environ.get('FINTECH_MODE', 'practice')
+if TESTING:
+    FINTECH_ENABLED = False
+FINTECH_TOPUP_MIN = int(os.environ.get('FINTECH_TOPUP_MIN', '50'))
+FINTECH_TOPUP_MAX = int(os.environ.get('FINTECH_TOPUP_MAX', '50000'))
+FINTECH_MAX_BALANCE = int(os.environ.get('FINTECH_MAX_BALANCE', '200000'))
 
 # Where password-reset links point (the Next.js app).
 FRONTEND_URL = os.environ.get('FRONTEND_URL', 'http://localhost:3000').rstrip('/')
