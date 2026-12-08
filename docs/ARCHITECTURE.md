@@ -16,7 +16,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 |---|---|
 | `accounts` | users, profiles, JWT login (rotating, blacklisted refresh tokens), password reset, data export, account deletion, blocking endpoints |
 | `friends` | friend requests, friendships (one canonical row per pair), mutual friends, suggestions, **blocks** |
-| `posts` | posts, media, reactions, threaded comments, shares, saves, reports, **`visible_posts()`** |
+| `posts` | posts, media, reactions, threaded comments, shares, saves, reports, **`visible_posts()`**, **reels** (a post of kind `reel`, [ADR 0012](adr/0012-reels.md)) |
 | `communities` | groups (public/private), roles, join requests |
 | `marketplace` | listings (a listing *is* a post, so reactions/comments/shares work unchanged) |
 | `stories` | 24-hour stories + seen state |
@@ -24,7 +24,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 | `reviews` | seller ratings, allowed only after a two-way conversation |
 | `notifications` | per-user notifications |
 | `moderation` | staff-only admin API, audit log, automatic spam filter |
-| `core` | shared pagination, upload validation/sanitising (four file kinds: image, video, audio, document), throttles, search, health + request-id/access-log middleware, management commands (`seed_demo`, `bench_scale`) |
+| `core` | shared pagination, upload validation/sanitising (four file kinds: image, video, audio, document), video length reading, throttles, search, health + request-id/access-log middleware, management commands (`seed_demo`, `bench_scale`) |
 
 ### Decisions worth knowing
 
@@ -46,6 +46,7 @@ there is no CORS to configure and uploaded files load from the same origin.
    user a JSON copy of their data.
 8. **Uploads are validated by content**, not just extension (Pillow for images, signatures for video, audio and documents), with per-file and per-request caps. Each endpoint opts in to the kinds it accepts, so supporting mp3 or PDF in the platform opens nothing by itself.
 9. **Files live behind one storage setting.** Every upload is a `FileField` on the default storage; `STORAGE_BACKEND=s3` (plus `S3_*` variables) moves them to S3, R2, MinIO or Spaces, optionally behind a CDN, with no code change ([ADR 0011](adr/0011-object-storage-and-file-kinds.md)). Django serves `/media/` only for the local backend.
+10. **A reel is a post** (`kind='reel'`): one public video of at most 60 s, length read from the file header without ffmpeg; everything else is the ordinary post code ([ADR 0012](adr/0012-reels.md)).
 
 ## Frontend (`social-web`)
 
@@ -58,7 +59,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 
 ## Testing
 
-- **237 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
+- **295 backend tests** (`python manage.py test`, green on SQLite and PostgreSQL 16): auth, friends races, privacy across every endpoint,
   blocking, groups, marketplace, stories, chat permissions, moderation, spam heuristics, upload sanitising, rate limits, password reset,
   export/deletion, query counts, Django admin pages, **hardening** (bad input, atomic chat creation, health, request ids),
   **marketplace trust** (reviews, listing chat, saved-listing alerts), **live updates** (WebSocket pushes, typing), **calls** (1:1 and group

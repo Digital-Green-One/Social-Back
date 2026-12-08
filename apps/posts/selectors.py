@@ -68,3 +68,8 @@ def feed_posts(user):
 
 def explore_posts(user):
     return visible_posts(user).filter(group__isnull=True, privacy=Post.PUBLIC).exclude(kind=Post.LISTING)
+
+
+def reel_posts(user):
+    """Reels `user` may watch: public short videos, newest first (the view orders them). A reel is never in a group."""
+    return visible_posts(user).filter(kind=Post.REEL, group__isnull=True, privacy=Post.PUBLIC)

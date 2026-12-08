@@ -67,8 +67,9 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 |---|---|
 | `GET /posts/feed/` (cursor) | your posts + friends' posts + posts of groups you joined |
 | `GET /posts/explore/` (cursor) | public posts from everyone |
+| `GET /posts/reels/` (cursor, newest first) | public reels (short videos) you may see; same Post objects, `kind: "reel"` |
 | `GET /posts/saved/` (cursor) | posts you saved |
-| `POST /posts/` multipart: `content`, `privacy` (default public), `group` (id, optional), `media` (repeat the field for several files; ≤10; images ≤10 MB jpg/png/gif/webp, videos ≤50 MB mp4/webm/mov) | 201 Post. Needs content or media. Posting to a group: you must be a member (privacy is then governed by the group). |
+| `POST /posts/` multipart: `kind` (`post` default, or `reel`), `content`, `privacy` (default public), `group` (id, optional), `media` (repeat the field for several files; ≤10; images ≤10 MB jpg/png/gif/webp, videos ≤50 MB mp4/webm/mov) | 201 Post. Needs content or media. Posting to a group: you must be a member (privacy is then governed by the group). **A reel** (`kind=reel`) is exactly one video of at most 60 s (`REEL_MAX_SECONDS`), public, not in a group; the length is read from the file, and a video whose length cannot be read is refused with 400 `media`. Each media item has `duration` (seconds, videos only, may be null). |
 | `GET /posts/{id}/` · `PATCH` `{content,privacy}` (author) · `DELETE` (author; or group admin/mod for group posts) | Post / 204 |
 | `POST /posts/{id}/react/` `{type}` · `DELETE /posts/{id}/react/` | `{my_reaction, reaction_count, reactions}` |
 | `GET /posts/{id}/reactions/?type=` (page) | `{user:Mini,type}` |

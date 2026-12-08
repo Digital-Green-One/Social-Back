@@ -155,7 +155,7 @@ class PostListView(StaffOnly):
     def get(self, request):
         p = request.query_params
         qs = Post.objects.all()
-        if p.get('kind') in ('post', 'listing', 'share'):
+        if p.get('kind') in ('post', 'listing', 'share', 'reel'):
             qs = qs.filter(kind=p['kind'])
         if p.get('privacy') in ('public', 'friends', 'only_me'):
             qs = qs.filter(privacy=p['privacy'])

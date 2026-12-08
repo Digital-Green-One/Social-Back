@@ -11,8 +11,8 @@ REACTION_TYPES = ['like', 'love', 'haha', 'wow', 'sad', 'angry']
 class Post(models.Model):
     PUBLIC, FRIENDS, ONLY_ME = 'public', 'friends', 'only_me'
     PRIVACY = [(PUBLIC, 'Public'), (FRIENDS, 'Friends'), (ONLY_ME, 'Only me')]
-    POST, LISTING, SHARE = 'post', 'listing', 'share'
-    KINDS = [(POST, 'Post'), (LISTING, 'Marketplace listing'), (SHARE, 'Share')]
+    POST, LISTING, SHARE, REEL = 'post', 'listing', 'share', 'reel'
+    KINDS = [(POST, 'Post'), (LISTING, 'Marketplace listing'), (SHARE, 'Share'), (REEL, 'Reel')]
 
     author = models.ForeignKey(User, on_delete=models.CASCADE, related_name='posts')
     group = models.ForeignKey('communities.Group', null=True, blank=True, on_delete=models.CASCADE, related_name='posts')
@@ -39,6 +39,7 @@ class PostMedia(models.Model):
     file = models.FileField(upload_to=UploadTo('posts'))
     type = models.CharField(max_length=10, choices=[(IMAGE, IMAGE), (VIDEO, VIDEO)])
     position = models.PositiveSmallIntegerField(default=0)
+    duration = models.FloatField(null=True, blank=True)   # seconds, read from the file's header for videos (None: unknown)
 
     class Meta:
         ordering = ['position', 'id']

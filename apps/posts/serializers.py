@@ -12,7 +12,7 @@ class MediaSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PostMedia
-        fields = ['id', 'url', 'type']
+        fields = ['id', 'url', 'type', 'duration']
         read_only_fields = fields
 
 
@@ -107,6 +107,7 @@ class PostSerializer(EmbeddedPostSerializer):
 
 
 class PostCreateSerializer(serializers.Serializer):
+    kind = serializers.ChoiceField(choices=[Post.POST, Post.REEL], default=Post.POST)   # listings and shares have their own endpoints
     content = serializers.CharField(required=False, allow_blank=True, max_length=5000, default='')
     privacy = serializers.ChoiceField(choices=[c[0] for c in Post.PRIVACY], default=Post.PUBLIC)
     group = serializers.IntegerField(required=False, allow_null=True)

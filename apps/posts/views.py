@@ -18,12 +18,14 @@ from apps.friends.services import blocked_ids
 from apps.communities.services import is_approved_member, is_group_staff
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor, OldestFirstCursor, StandardPage
+from apps.core.mediainfo import video_duration
 from apps.core.uploads import classify_upload, sanitize_image
 from apps.moderation.spam import check_post
 from apps.notifications.services import notify
 
 from .models import REACTION_TYPES, Comment, CommentLike, Post, PostMedia, Reaction, Report, SavedPost
-from .selectors import annotate_posts, explore_posts, feed_posts, get_visible_post, visible_posts
+from .reels import check_reel
+from .selectors import annotate_posts, explore_posts, feed_posts, get_visible_post, reel_posts, visible_posts
 from .serializers import (CommentInputSerializer, CommentSerializer, PostCreateSerializer, PostSerializer,
                           PostUpdateSerializer, ReactSerializer, ReportSerializer, ShareSerializer)
 
@@ -51,7 +53,8 @@ def validate_uploads(files, field='media'):
 
 def save_media(post, files, kinds):
     for i, (f, kind) in enumerate(zip(files, kinds)):
-        PostMedia.objects.create(post=post, file=sanitize_image(f) if kind == 'image' else f, type=kind, position=i)
+        PostMedia.objects.create(post=post, file=sanitize_image(f) if kind == 'image' else f, type=kind, position=i,
+                                 duration=video_duration(f) if kind == 'video' else None)
 
 
 def reaction_payload(post, user):
@@ -90,6 +93,10 @@ class PostViewSet(GenericViewSet):
         return self._feed(request, explore_posts(request.user))
 
     @action(detail=False, methods=['get'])
+    def reels(self, request):
+        return self._feed(request, reel_posts(request.user))
+
+    @action(detail=False, methods=['get'])
     def saved(self, request):
         return self._feed(request, visible_posts(request.user).filter(saves__user=request.user))
 
@@ -101,9 +108,12 @@ class PostViewSet(GenericViewSet):
         d = s.validated_data
         files = d.get('media', [])
         content = d['content'].strip()
+        is_reel = d['kind'] == Post.REEL
         if not content and not files:
-            raise serializers.ValidationError({'detail': 'Write something or attach a photo or video.'})
+            raise serializers.ValidationError({'detail': 'Attach a video for your reel.' if is_reel else 'Write something or attach a photo or video.'})
         kinds = validate_uploads(files)
+        if is_reel:
+            check_reel(d, files, kinds)
 
         group, privacy = None, d['privacy']
         if d.get('group'):
@@ -112,7 +122,7 @@ class PostViewSet(GenericViewSet):
                 raise PermissionDenied('Join this group to post in it.')
             privacy = Post.PUBLIC  # visibility is governed by the group
 
-        post = Post.objects.create(author=request.user, group=group, content=content, privacy=privacy)
+        post = Post.objects.create(author=request.user, group=group, content=content, privacy=privacy, kind=d['kind'])
         save_media(post, files, kinds)
         check_post(post)
         return Response(serialize_post(request, post.pk), status=201)

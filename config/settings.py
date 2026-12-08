@@ -220,6 +220,8 @@ GROUP_CALL_NOTIFY_MAX = int(os.environ.get('GROUP_CALL_NOTIFY_MAX', '1000'))
 GROUP_CALL_NOTIFY_COOLDOWN_SECONDS = int(os.environ.get('GROUP_CALL_NOTIFY_COOLDOWN_SECONDS', '600'))
 # Group chats (Messages): people in one, creator included. Calling inside a group chat is still capped by GROUP_CALL_MAX.
 GROUP_CHAT_MAX_MEMBERS = int(os.environ.get('GROUP_CHAT_MAX_MEMBERS', '20'))
+# Reels: short vertical videos. The longest one allowed, in seconds (read from the video's own header, see core/mediainfo.py).
+REEL_MAX_SECONDS = int(os.environ.get('REEL_MAX_SECONDS', '60'))
 PASSWORD_RESET_TIMEOUT = 60 * 60  # reset links last one hour
 
 # Logging: one line per record, request id on every line (see apps/core/observability.py).

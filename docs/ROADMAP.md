@@ -41,6 +41,8 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 | **Background jobs** (Celery/RQ): thumbnails, video transcoding, spam scoring, `cleanup_stories` on a schedule | new `apps/core/tasks.py`; call from `save_media` / `check_post` |
 | ~~Object storage + CDN~~ **configurable** (`STORAGE_BACKEND=s3`, [ADR 0011](adr/0011-object-storage-and-file-kinds.md)). **Next:** direct-to-bucket uploads with pre-signed URLs, a copy command, and verifying against a real bucket | `config/storage.py`, `apps/core/uploads.py` |
 | **Voice notes, music and document attachments** (mp3, pdf, docx...) | the validators and size caps exist (`classify_upload(f, allow={'audio','document'})`); add the model field and endpoint, serve documents with `Content-Disposition: attachment` ([ADR 0011](adr/0011-object-storage-and-file-kinds.md)) |
+| ~~Short video (reels), step A~~ **built** ([ADR 0012](adr/0012-reels.md)). **Step B:** background transcoding to H.264 plus a poster image (ffmpeg + a job queue), HLS/CDN delivery, video moderation, engagement ranking | `apps/posts/reels.py`, `apps/core/mediainfo.py`, `social-web/src/app/(main)/reels` |
+| **Pages** (business/creator identity that posts as itself and is followed) | new `apps/pages`: `Page`, page roles (reuse the `Membership` pattern), `Follow`; nullable `Post.page`, author stays the real person; `visible_posts` stays the one rule |
 | **Full-text search** (measured: 109 ms at 30k posts, sequential scan; see [PERFORMANCE](PERFORMANCE.md)) | PostgreSQL `pg_trgm` GIN / `SearchVector` in `apps/core/views.py::SearchView`, `icontains` kept as the SQLite fallback |
 | **Feed ranking** (engagement + recency instead of pure recency) | `apps/posts/selectors.py::feed_posts`; keep the cursor stable by ranking in a materialised score column |
 | **OpenAPI docs** (`drf-spectacular`) and a typed client for the frontend | `config/urls.py`, generate types into `social-web/src/lib` |
@@ -60,6 +62,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 - Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators, 1:1 audio/video calls ([ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md)) and group chats with calls inside them ([ADR 0010](adr/0010-group-chats-and-calls-inside-them.md)), but is text-only with no attachments.
 - Someone can be put in a group chat without being asked (rate limited, notified, and one click to leave); there is no consent flow. A chat holds 20 people but a call only 6.
 - Media is served by Django in the compose setup (`STORAGE_BACKEND=local`) – set `STORAGE_BACKEND=s3` or put nginx in front for real traffic. The S3 path is configuration-tested but not yet exercised against a real bucket.
+- Reel length is read from the file header, not by decoding it; there is no transcoding or thumbnail yet.
 - SQLite is the dev default; the CI and compose files run on PostgreSQL.
 - Deleting an account also deletes the messages it *sent* (the other person loses them).
 - Demo seed accounts all use `password123` – development data only.
