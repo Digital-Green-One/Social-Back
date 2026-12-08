@@ -15,7 +15,7 @@ from apps.posts.models import Post
 
 from .models import Review
 from .serializers import ReviewInputSerializer, ReviewSerializer
-from .services import NOT_ELIGIBLE, has_dealt_with, rating_summary
+from .services import NOT_ELIGIBLE, has_dealt_with, rating_summary, with_verified
 
 
 def seller_or_404(request, username):
@@ -28,7 +28,7 @@ def seller_or_404(request, username):
 class SellerReviewsView(APIView):
     def get(self, request, username):
         seller = seller_or_404(request, username)
-        qs = Review.objects.filter(seller=seller).select_related('reviewer', 'listing__listing')
+        qs = with_verified(Review.objects.filter(seller=seller)).select_related('reviewer', 'listing__listing')
         resp = paginate(self, request, qs, NewestFirstCursor, ReviewSerializer)
         mine = qs.filter(reviewer=request.user).first()
         resp.data['summary'] = rating_summary(seller)
@@ -60,7 +60,7 @@ class MyReviewView(APIView):
             defaults={'rating': d['rating'], 'comment': d['comment'].strip(), 'listing': listing})
         if created:
             notify(seller, request.user, 'review')
-        review = Review.objects.select_related('reviewer', 'listing__listing').get(pk=review.pk)
+        review = with_verified(Review.objects.select_related('reviewer', 'listing__listing')).get(pk=review.pk)
         return Response(ReviewSerializer(review).data, status=201 if created else 200)
 
     def delete(self, request, username):

@@ -8,10 +8,12 @@ from .models import Review
 class ReviewSerializer(serializers.ModelSerializer):
     reviewer = MiniUserSerializer(read_only=True)
     listing = serializers.SerializerMethodField()
+    # True when the seller named this reviewer as the buyer of one of their listings (annotated by `with_verified`).
+    verified_purchase = serializers.BooleanField(source='verified', read_only=True, default=False)
 
     class Meta:
         model = Review
-        fields = ['id', 'reviewer', 'rating', 'comment', 'listing', 'created_at', 'updated_at']
+        fields = ['id', 'reviewer', 'rating', 'comment', 'listing', 'verified_purchase', 'created_at', 'updated_at']
         read_only_fields = fields
 
     def get_listing(self, obj):

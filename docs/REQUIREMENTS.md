@@ -47,6 +47,9 @@ Priority: **M**ust, **S**hould. "Evidence" is where to look.
 | T-03 | **Only someone who has actually exchanged messages with the seller may review**; strangers, one-sided chats and self-reviews are refused | M | `apps/reviews/services.py::has_dealt_with`; [ADR 0004](adr/0004-verified-interaction-reviews.md) |
 | T-04 | A seller's average and count appear on their profile; distribution on their review page | S | `ProfileView`, `SellerReviewsView` |
 | T-05 | People who saved a listing are told when it **sells** or its **price drops**; repeat alerts wait until the previous one is read, and blocked users are never told | S | `notify_many`; `SavedListingAlertTests` |
+| T-06 | A buyer can **make, change and withdraw an offer** on an available listing (one pending offer each); the seller accepts or declines; only the two of them see it | S | `apps/marketplace/offers.py`; `tests/test_offers.py`; [ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md) |
+| T-07 | A seller can mark a listing **sold to a named buyer** (someone who made an offer or wrote to them); that buyer may then review without the chat and the review shows **verified purchase** | S | `Listing.sold_to`, `reviews/services.py`; `tests/test_offers.py` |
+| T-08 | A seller sees **their own numbers** (views, saves, messages, offers per listing and in total); the cost does not grow with the number of listings | S | `SellerStatsView`; `tests/test_offers.py::SellerStatsTests` |
 
 ### Live communication
 | ID | Requirement | P | Evidence |

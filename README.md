@@ -89,6 +89,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
   `GET /users/me/export/` (JSON data download), `DELETE /users/me/` (password required; removes content and files; refuses to orphan a group).
 - **Trust between strangers**: seller reviews gated on a real two-way conversation, listing-aware chat ("Is this still available?" shows the item),
   and alerts to people who saved a listing when it sells or drops in price. Reasoning: [ADR 0004](docs/adr/0004-verified-interaction-reviews.md).
+- **Offers and sold-to** ([ADR 0015](docs/adr/0015-offers-sold-to-and-seller-stats.md)): a buyer makes, changes or withdraws an offer, the seller accepts or declines, and marking a listing sold can name the buyer, who then gets a "verified purchase" review badge. Sellers get their own numbers (views, saves, messages, offers) at `GET /marketplace/stats/` and the web page `/marketplace/stats`. Adds migrations (`marketplace.0002`, `notifications.0006`): run `manage.py migrate`.
 - **Operability**: `GET /api/health/` (database readiness, wired into the Docker `HEALTHCHECK`), a request id on every response and log line, one structured access-log line per request.
 - Upgrade ideas and the code location for each are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

@@ -93,21 +93,26 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 |---|---|
 | `GET /marketplace/listings/` (cursor) filters: `q, category, condition, status` (default `available`; `sold`, `all`), `min_price, max_price, mine=1, user=<username>` | Post[] (with `listing`) |
 | `POST /marketplace/listings/` multipart: `title, price, category, condition, location, description, media` (≥1 image, repeatable) | 201 Post |
-| `GET /marketplace/listings/{post_id}/` · `PATCH` (owner: title,price,category,condition,location,description,status) · `DELETE` | Post / 204 |
+| `GET /marketplace/listings/{post_id}/` · `PATCH` (owner: title,price,category,condition,location,description,status,sold_to) · `DELETE` | Post + `deal` / 204. The `GET` counts a view when the viewer is not the seller |
+| `GET /marketplace/listings/{post_id}/offers/` · `POST {amount, message?}` | `{results: Offer[]}` (the seller sees all, anyone else only their own) · `POST`: 201 new / 200 changed `Offer`; `400` for the seller, a sold listing, or an amount outside 0.01 to 9999999999.99 |
+| `PATCH /marketplace/offers/{id}/` `{action: "accept"\|"decline"\|"withdraw"}` | `Offer`. The seller accepts or declines a *pending* offer, the buyer withdraws theirs; `400` for anything else, `403` for the wrong person, `404` outside the deal (or blocked) |
+| `GET /marketplace/listings/{post_id}/buyers/` (seller only) | `{results: Mini[]}`: people who made an offer or messaged about the listing, newest first (blocked people left out) |
+| `GET /marketplace/stats/` | `{totals: {listings_available, listings_sold, views, saves, enquiries, offers_pending, followers}, listings: [{id, title, status, price, currency, image, created_at, views, saves, comments, enquiries, offers, offers_pending, sold_to}]}`: the signed-in seller's own numbers (newest 200 listings), constant query count |
 | `GET /marketplace/options/` | `{categories:[...], conditions:[{value,label}]}` |
 Conditions: `new, like_new, good, fair`. Categories: Electronics, Vehicles, Property, Fashion, Home & Garden, Sports, Books, Toys, Other.
 "Message seller" = `POST /chat/conversations/ {user_id: post.author.id}`, then send the first message with `post_id` (see Chat) so the chat shows the listing.
 `min_price` / `max_price` must be finite numbers between 0 and 9999999999.99, otherwise `400` (never `500`).
 When a listing's `status` becomes `sold`, or its `price` drops while still `available`, everyone who **saved** it is notified (verbs `listing_sold`, `price_drop`); blocked users are skipped.
+**Offers and "sold to"** ([ADR 0015](docs/adr/0015-offers-sold-to-and-seller-stats.md)): `Offer = {id, listing_id, buyer: Mini, amount, currency, message, status, created_at, updated_at}`, `status` = `pending | accepted | declined | withdrawn | closed` (closed: the listing sold while it was pending). One pending offer per buyer and listing: offering again changes it. `deal` on the listing detail = `{my_offer: Offer|null, pending_offers: n, sold_to: Mini|null, bought_by_me: bool}` (`pending_offers` and `sold_to` are filled for the seller only, `my_offer` for a buyer only). `PATCH {status: "sold", sold_to: <user id>|null}`: the buyer must have made an offer or messaged the seller (`400` otherwise); `sold_to` without `status: sold` is `400`; setting the listing back to `available` clears the buyer; marking it sold closes pending offers. Verbs: `offer_received` (to the seller), `offer_accepted`, `offer_declined`, `sold_to_you` (to the buyer; savers are told `listing_sold`, except the buyer).
 
 ## Seller reviews (trust between strangers)
-A review needs a **two-way conversation**: both people have written in their chat (see docs/adr/0004). One review per reviewer/seller; saving again edits it.
+A review needs a **two-way conversation**: both people have written in their chat (see docs/adr/0004), **or** the seller named the reviewer as the buyer of one of their listings (`sold_to`, a "verified purchase"). One review per reviewer/seller; saving again edits it.
 | | |
 |---|---|
 | `GET /users/{username}/reviews/` (cursor, newest first) | `{next, results: Review[], summary:{average\|null, count, distribution:{"5":n,...,"1":n}}, my_review: Review\|null, can_review: bool}` |
 | `PUT /users/{username}/reviews/mine/` `{rating: 1-5, comment?: ≤1000, listing_id?: one of this seller's listings}` | 201 created / 200 edited `Review`; `403` if you have not exchanged messages, `400` for yourself / bad rating / foreign listing |
 | `DELETE /users/{username}/reviews/mine/` | 204 (404 if none) |
-**Review**: `{ id, reviewer: Mini, rating, comment, listing: {id,title}\|null, created_at, updated_at }`. Blocked pairs get `404` both ways.
+**Review**: `{ id, reviewer: Mini, rating, comment, listing: {id,title}\|null, verified_purchase: bool, created_at, updated_at }` (`verified_purchase`: the seller confirmed this reviewer bought one of their listings). Blocked pairs get `404` both ways.
 `GET /users/{username}/` also returns `rating: {average, count}` (`average` is `null` with no reviews).
 
 ## Groups
@@ -157,7 +162,7 @@ where an admin is needed. See [ADR 0010](docs/adr/0010-group-chats-and-calls-ins
 
 ## Notifications
 **Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, conversation_id, read, created_at }`
-verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call, chat_added` (`group_call`: a member started a call in a group or group chat you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` (community group) or `conversation_id` (group chat) links to it. `chat_added`: "Alice added you to the group chat Weekend trip", with `conversation_id`)
+verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call, chat_added, follow, offer_received, offer_accepted, offer_declined, sold_to_you` (`group_call`: a member started a call in a group or group chat you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` (community group) or `conversation_id` (group chat) links to it. `chat_added`: "Alice added you to the group chat Weekend trip", with `conversation_id`)
 | | |
 |---|---|
 | `GET /notifications/` (cursor) | Notification[] |

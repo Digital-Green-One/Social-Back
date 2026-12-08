@@ -16,8 +16,9 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Marketplace (the problem-solving centre of the app)
 | Feature | Problem it solves | Where |
 |---|---|---|
-| ~~Seller reviews and ratings~~ **built** (`apps/reviews`, [ADR 0004](adr/0004-verified-interaction-reviews.md)) | Scams and no way to judge a stranger | **Next:** "mark sold to <buyer>" confirmed by the buyer in `ListingDetailView.patch`, then require that instead of a chat (closes the sock-puppet gap) |
-| **Make an offer / negotiation thread** | Haggling is clumsy in plain comments | `apps/marketplace`: `Offer` model + accept/decline; notify via `apps/notifications/services.notify` (add verbs in `Notification.VERBS`) |
+| ~~Seller reviews and ratings~~ **built** (`apps/reviews`, [ADR 0004](adr/0004-verified-interaction-reviews.md)), now with **verified purchases** (the seller names the buyer, [ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md)) | Scams and no way to judge a stranger | **Next:** the buyer confirms the purchase too, or payment proves it (see Payments) |
+| ~~Make an offer~~ **built** ([ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md)): offer, change, accept, decline, withdraw. **Next:** counter-offers, offers that expire | `apps/marketplace/offers.py` |
+| ~~Seller stats~~ **built**: views, saves, messages, offers per listing (`GET /marketplace/stats/`, web `/marketplace/stats`). **Next:** a time series (views per day), conversion | `SellerStatsView` |
 | ~~Alerts for saved *listings* (sold / price drop)~~ **built**. **Saved searches + alerts** | Buyers miss new items | `SavedSearch(user, filters)` + a Celery job after listing creation to notify matches |
 | **Local-first search (geo)** | "Near me" matters for physical goods | Add `latitude/longitude` to `Listing`, PostGIS `DWithin` in `ListingListCreateView` |
 | **Payments / escrow** | Payment disputes | New `apps/payments` (Stripe Connect); keep listing status transitions in one service |
@@ -44,7 +45,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 | ~~Short video (reels), step A~~ **built** ([ADR 0012](adr/0012-reels.md)). **Step B:** background transcoding to H.264 plus a poster image (ffmpeg + a job queue), HLS/CDN delivery, video moderation, engagement ranking | `apps/posts/reels.py`, `apps/core/mediainfo.py`, `social-web/src/app/(main)/reels` |
 | ~~Follow and a seller identity~~ **built** ([ADR 0013](adr/0013-follow-and-seller-identity.md)): one-way follow, followers in the feed and the reels "Following" tab, a Seller chip and Shop tab on the profile |
 | **Pages** (business identity that posts as itself) — **deliberately not built**: follow + seller profile cover marketing and sales with no second account type. Revisit if businesses ask for team accounts or brand names | would be an identity that authors through the same `Post` and `Follow` code; verification first, to stop impersonation |
-| **Next for sales** (easy, high value): make an offer, mark a listing sold *to a confirmed buyer* (closes the review sock-puppet gap), saved searches with alerts | `apps/marketplace` (`Offer`), `ListingDetailView.patch`, `SavedSearch` + the notification fan-out already used for saved listings |
+| **Next for sales** (easy, high value): saved searches with alerts, then payments (a separate service, see below) | `SavedSearch` + the notification fan-out already used for saved listings |
 | **Full-text search** (measured: 109 ms at 30k posts, sequential scan; see [PERFORMANCE](PERFORMANCE.md)) | PostgreSQL `pg_trgm` GIN / `SearchVector` in `apps/core/views.py::SearchView`, `icontains` kept as the SQLite fallback |
 | **Feed ranking** (engagement + recency instead of pure recency) | `apps/posts/selectors.py::feed_posts`; keep the cursor stable by ranking in a materialised score column |
 | **OpenAPI docs** (`drf-spectacular`) and a typed client for the frontend | `config/urls.py`, generate types into `social-web/src/lib` |

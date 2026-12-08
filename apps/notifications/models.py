@@ -18,6 +18,10 @@ class Notification(models.Model):
         'group_call': 'started a call in',
         'chat_added': 'added you to the group chat',
         'follow': 'started following you',
+        'offer_received': 'made an offer on your listing',
+        'offer_accepted': 'accepted your offer',
+        'offer_declined': 'declined your offer',
+        'sold_to_you': 'marked a listing as sold to you',
     }
     recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')

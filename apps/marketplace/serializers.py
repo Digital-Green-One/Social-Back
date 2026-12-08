@@ -29,3 +29,5 @@ class ListingUpdateSerializer(serializers.Serializer):
     location = serializers.CharField(max_length=100, required=False, allow_blank=True)
     description = serializers.CharField(max_length=5000, required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=[Listing.AVAILABLE, Listing.SOLD], required=False)
+    # With status sold: who bought it (a user id), or null for "sold elsewhere". Must be someone who dealt with the seller.
+    sold_to = serializers.IntegerField(required=False, allow_null=True)

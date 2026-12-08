@@ -1,7 +1,9 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Q
+from django.http import Http404
+from django.db.models import Count, F, Q, Subquery, OuterRef, Sum, Value
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -9,16 +11,22 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.serializers import MiniUserSerializer
+from apps.chat.models import Message
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
 from apps.moderation.spam import check_post
-from apps.notifications.services import notify_many
-from apps.posts.models import Post, SavedPost
+from apps.notifications.services import notify, notify_many
+from apps.friends.models import Follow
+from apps.friends.services import is_blocked_between
+from apps.posts.models import Comment, Post, SavedPost
 from apps.posts.selectors import annotate_posts, visible_posts
 from apps.posts.serializers import PostSerializer
 from apps.posts.views import save_media, serialize_post, validate_uploads
 
-from .models import Listing
+from . import offers as offer_rules
+from .models import Listing, Offer
+from .offers import OfferSerializer
 from .serializers import ListingInputSerializer, ListingUpdateSerializer
 
 
@@ -87,8 +95,10 @@ class ListingDetailView(APIView):
         return get_object_or_404(listing_posts(request.user).select_related('listing'), pk=post_id)
 
     def get(self, request, post_id):
-        self._get(request, post_id)
-        return Response(serialize_post(request, post_id))
+        post = self._get(request, post_id)
+        if post.author_id != request.user.pk:     # the seller looking at their own listing is not a view
+            Listing.objects.filter(pk=post.listing.pk).update(view_count=F('view_count') + 1)
+        return Response({**serialize_post(request, post_id), 'deal': offer_rules.deal_info(post.listing, request.user)})
 
     def patch(self, request, post_id):
         post = self._get(request, post_id)
@@ -98,24 +108,36 @@ class ListingDetailView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         listing = post.listing
-        was_status, was_price = listing.status, listing.price
+        was_status, was_price, was_buyer = listing.status, listing.price, listing.sold_to_id
         for f in ('title', 'price', 'category', 'condition', 'location', 'status'):
             if f in d:
                 setattr(listing, f, d[f].strip() if isinstance(d[f], str) else d[f])
         if not listing.title:
             raise serializers.ValidationError({'title': ['Title is required.']})
+        buyer = None
+        if 'sold_to' in d:
+            if listing.status != Listing.SOLD:
+                raise serializers.ValidationError({'sold_to': ['Name the buyer only when the listing is sold.']})
+            buyer = offer_rules.resolve_buyer(listing, request.user, d['sold_to']) if d['sold_to'] is not None else None
+            listing.sold_to = buyer
+        elif listing.status == Listing.AVAILABLE:
+            listing.sold_to = None                       # back on sale: nobody has bought it
         listing.save()
+        if listing.status == Listing.SOLD:               # nothing left to answer once it is sold
+            listing.offers.filter(status=Offer.PENDING).update(status=Offer.CLOSED)
         # Tell everyone who saved this listing what they most want to know: it sold, or it got cheaper.
-        savers = SavedPost.objects.filter(post=post).values_list('user_id', flat=True)
+        savers = SavedPost.objects.filter(post=post).exclude(user_id=listing.sold_to_id or 0).values_list('user_id', flat=True)
         if was_status == Listing.AVAILABLE and listing.status == Listing.SOLD:
             notify_many(savers, request.user, 'listing_sold', post=post)
         elif listing.status == Listing.AVAILABLE and listing.price < was_price:
             notify_many(savers, request.user, 'price_drop', post=post)
+        if listing.sold_to_id and listing.sold_to_id != was_buyer:
+            notify(listing.sold_to, request.user, 'sold_to_you', post=post)
         if 'description' in d:
             post.content = d['description'].strip()
             post.edited_at = timezone.now()
             post.save(update_fields=['content', 'edited_at'])
-        return Response(serialize_post(request, post.pk))
+        return Response({**serialize_post(request, post.pk), 'deal': offer_rules.deal_info(listing, request.user)})
 
     def delete(self, request, post_id):
         post = self._get(request, post_id)
@@ -129,3 +151,89 @@ class OptionsView(APIView):
     def get(self, request):
         return Response({'categories': Listing.CATEGORIES,
                          'conditions': [{'value': v, 'label': l} for v, l in Listing.CONDITIONS]})
+
+
+# ---- offers ----------------------------------------------------------------------------------------------------------
+class OfferListCreateView(APIView):
+    """GET: the seller sees every offer on their listing; anyone else sees only their own. POST: make or change my offer."""
+
+    def _listing(self, request, post_id):
+        return get_object_or_404(listing_posts(request.user).select_related('listing', 'author'), pk=post_id).listing
+
+    def get(self, request, post_id):
+        listing = self._listing(request, post_id)
+        qs = listing.offers.select_related('buyer', 'listing')
+        if listing.post.author_id != request.user.pk:
+            qs = qs.filter(buyer=request.user)
+        return Response({'results': OfferSerializer(qs[:100], many=True).data})
+
+    @transaction.atomic
+    def post(self, request, post_id):
+        listing = self._listing(request, post_id)
+        s = offer_rules.OfferInputSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        offer, created = offer_rules.make_offer(listing, request.user, s.validated_data['amount'], s.validated_data['message'])
+        offer = Offer.objects.select_related('buyer', 'listing').get(pk=offer.pk)
+        return Response(OfferSerializer(offer).data, status=201 if created else 200)
+
+
+class OfferDetailView(APIView):
+    """PATCH {action: accept | decline | withdraw}."""
+
+    @transaction.atomic
+    def patch(self, request, pk):
+        offer = get_object_or_404(Offer.objects.select_related('buyer', 'listing__post__author', 'listing__sold_to').select_for_update(of=('self',)), pk=pk)
+        seller = offer.listing.post.author
+        if request.user.pk not in (seller.pk, offer.buyer_id) or is_blocked_between(seller, offer.buyer):
+            raise Http404
+        offer = offer_rules.respond(offer, request.user, request.data.get('action'))
+        return Response(OfferSerializer(offer).data)
+
+
+class BuyerCandidatesView(APIView):
+    """Who the seller can name as the buyer when marking a listing sold."""
+
+    def get(self, request, post_id):
+        post = get_object_or_404(listing_posts(request.user).select_related('listing'), pk=post_id)
+        if post.author_id != request.user.pk:
+            raise PermissionDenied('Only the seller can see this.')
+        return Response({'results': MiniUserSerializer(offer_rules.candidate_buyers(post.listing, request.user), many=True).data})
+
+
+# ---- seller stats ----------------------------------------------------------------------------------------------------
+def _count(qs, key):
+    """Correlated COUNT subquery (a join would multiply rows)."""
+    return Coalesce(Subquery(qs.order_by().values(key).annotate(c=Count('pk')).values('c')), Value(0))
+
+
+class SellerStatsView(APIView):
+    """The signed-in seller's numbers: how their listings are doing. Totals, plus one row per listing (newest 200)."""
+
+    def get(self, request):
+        me = request.user
+        mine = Post.objects.filter(author=me, kind=Post.LISTING, listing__isnull=False)
+        rows = (mine.select_related('listing').prefetch_related('media').annotate(
+            n_saves=_count(SavedPost.objects.filter(post=OuterRef('pk')), 'post'),
+            n_comments=_count(Comment.objects.filter(post=OuterRef('pk')), 'post'),
+            n_offers=_count(Offer.objects.filter(listing__post=OuterRef('pk')), 'listing__post'),
+            n_offers_pending=_count(Offer.objects.filter(listing__post=OuterRef('pk'), status=Offer.PENDING), 'listing__post'),
+            n_enquiries=Coalesce(Subquery(Message.objects.filter(about_post=OuterRef('pk')).order_by().values('about_post')
+                                        .annotate(c=Count('conversation', distinct=True)).values('c')), Value(0)),
+        ).order_by('-id')[:200])
+        listings = []
+        for p in rows:
+            image = next((m for m in p.media.all() if m.type == 'image'), None)
+            listings.append({'id': p.pk, 'title': p.listing.title, 'status': p.listing.status, 'price': str(p.listing.price),
+                             'currency': p.listing.currency, 'image': image.file.url if image else None, 'created_at': p.created_at,
+                             'views': p.listing.view_count, 'saves': p.n_saves, 'comments': p.n_comments, 'enquiries': p.n_enquiries,
+                             'offers': p.n_offers, 'offers_pending': p.n_offers_pending, 'sold_to': p.listing.sold_to_id is not None})
+        totals = {
+            'listings_available': mine.filter(listing__status=Listing.AVAILABLE).count(),
+            'listings_sold': mine.filter(listing__status=Listing.SOLD).count(),
+            'views': mine.aggregate(n=Sum('listing__view_count'))['n'] or 0,
+            'saves': SavedPost.objects.filter(post__in=mine).count(),
+            'enquiries': Message.objects.filter(about_post__in=mine).values('about_post', 'conversation').distinct().count(),
+            'offers_pending': Offer.objects.filter(listing__post__in=mine, status=Offer.PENDING).count(),
+            'followers': Follow.objects.filter(followee=me).count(),
+        }
+        return Response({'totals': totals, 'listings': listings})

@@ -49,6 +49,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 10. **A reel is a post** (`kind='reel'`): one public video of at most 60 s, length read from the file header without ffmpeg; everything else is the ordinary post code ([ADR 0012](adr/0012-reels.md)).
 11. **Protections fail open, and are shared when scaled.** Rate limits and the failed-login lock use the default cache: per-process memory for one worker, Redis (`REDIS_URL`) shared by all workers. A Redis outage is logged and skipped rather than turned into errors for every write and sign-in. An open WebSocket re-checks that its account is still active about once a minute.
 12. **Follow is one small table and a subquery; a seller is a profile with listings.** Followed people's posts reach your feed through `visible_posts` (so privacy is unchanged) and neither the follow list nor the friend list is ever loaded into Python ([ADR 0014](adr/0014-friend-lists-in-sql.md)); the profile shows `seller` counts and a Shop tab, with no second account type ([ADR 0013](adr/0013-follow-and-seller-identity.md)).
+13. **Offers and "sold to" turn chat haggling into a record.** A buyer's offer, the seller's answer and the buyer the seller names when marking a listing sold are small tables and one nullable column; a named buyer can leave a "verified purchase" review, and the seller sees their own numbers in one constant-query endpoint ([ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md)).
 
 ## Frontend (`social-web`)
 
