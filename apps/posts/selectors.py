@@ -5,18 +5,17 @@ from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 
 from apps.communities.services import approved_group_ids
-from apps.friends.services import blocked_ids, following_ids, friend_ids
+from apps.friends.services import blocked_ids, following_ids, friend_q
 
 from .models import REACTION_TYPES, Comment, Post, Reaction, SavedPost
 
 
 def visible_posts(user):
     """Posts `user` is allowed to see."""
-    friends = friend_ids(user)
     my_groups = approved_group_ids(user)
     own = Q(author=user, group__isnull=True)
     personal = Q(group__isnull=True) & (
-        Q(privacy=Post.PUBLIC) | (Q(privacy=Post.FRIENDS) & Q(author_id__in=friends))
+        Q(privacy=Post.PUBLIC) | (Q(privacy=Post.FRIENDS) & friend_q('author_id', user))
     )
     in_group = Q(group__isnull=False) & (Q(group__privacy='public') | Q(group_id__in=my_groups))
     qs = Post.objects.filter(own | personal | in_group).exclude(Q(is_hidden=True) & ~Q(author=user))
@@ -60,11 +59,10 @@ def get_visible_post(user, pk, annotated=True):
 
 
 def feed_posts(user):
-    friends = friend_ids(user)
     # People you follow add their posts you are allowed to see (visible_posts already drops friends-only ones). The follow
     # list is a subquery, not a Python list, so this stays one statement however many people someone follows.
     return visible_posts(user).filter(
-        Q(group__isnull=True, author_id__in=[*friends, user.pk]) | Q(group_id__in=approved_group_ids(user))
+        (Q(group__isnull=True) & (Q(author=user) | friend_q('author_id', user))) | Q(group_id__in=approved_group_ids(user))
         | Q(group__isnull=True, author_id__in=following_ids(user))
     ).exclude(kind=Post.LISTING)
 

@@ -302,7 +302,7 @@ class AccountExportView(APIView):
             'comments': list(Comment.objects.filter(author=u).values('id', 'post_id', 'content', 'created_at')),
             'reactions': list(Reaction.objects.filter(user=u).values('post_id', 'type', 'created_at')),
             'saved_post_ids': list(SavedPost.objects.filter(user=u).values_list('post_id', flat=True)),
-            'friends': list(User.objects.filter(pk__in=friend_services.friend_ids(u)).values_list('username', flat=True)),
+            'friends': list(User.objects.filter(friend_services.friend_q('pk', u)).values_list('username', flat=True)),
             'following': list(User.objects.filter(pk__in=friend_services.following_ids(u)).values_list('username', flat=True)),
             'blocked': list(User.objects.filter(blocks_received__blocker=u).values_list('username', flat=True)),
             'groups': list(Membership.objects.filter(user=u).values('group__name', 'role', 'status')),

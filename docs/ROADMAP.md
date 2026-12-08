@@ -61,7 +61,7 @@ Each item names **the real-world problem it solves** and **exactly where in the 
 ## Known limitations (honest list)
 - Throttle counters and the failed-login lock are shared across workers when `REDIS_URL` is set (otherwise per-process memory). They fail open: if Redis is unreachable the API keeps serving and the limits are not enforced until it returns (logged as a warning).
 - A deactivated account's open WebSocket is closed at its next keep-alive after a one-minute recheck, not instantly (REST refuses it at once).
-- `friend_ids()` loads friend IDs into Python – fine for thousands of friends, move to SQL joins/denormalised tables beyond that.
+- Friends are SQL subqueries (`friend_q`, [ADR 0014](adr/0014-friend-lists-in-sql.md)); "people you may know" ranks the best 500 candidates, not everyone. Beyond very large friend graphs a denormalised table or graph store is the next step.
 - Chat is pushed over a WebSocket ([ADR 0006](adr/0006-websockets-with-channels.md)) with polling as fallback; it has typing indicators, 1:1 audio/video calls ([ADR 0007](adr/0007-webrtc-calls-signalled-over-the-socket.md)) and group chats with calls inside them ([ADR 0010](adr/0010-group-chats-and-calls-inside-them.md)), but is text-only with no attachments.
 - Someone can be put in a group chat without being asked (rate limited, notified, and one click to leave); there is no consent flow. A chat holds 20 people but a call only 6.
 - Media is served by Django in the compose setup (`STORAGE_BACKEND=local`) – set `STORAGE_BACKEND=s3` or put nginx in front for real traffic. The S3 path is configuration-tested but not yet exercised against a real bucket.

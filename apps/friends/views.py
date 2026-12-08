@@ -14,8 +14,7 @@ from .models import Block, Follow, Friendship, FriendRequest
 
 
 def _friends_queryset(target, q, viewer):
-    ids = services.friend_ids(target)
-    qs = User.objects.filter(pk__in=ids, is_active=True).exclude(pk__in=services.blocked_ids(viewer))
+    qs = User.objects.filter(services.friend_q('pk', target), is_active=True).exclude(pk__in=services.blocked_ids(viewer))
     for token in (q or '').split()[:4]:
         qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
     return qs.order_by('first_name', 'username')

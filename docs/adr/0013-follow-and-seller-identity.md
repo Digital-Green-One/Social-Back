@@ -12,7 +12,7 @@ its own roles, followers, feed rules, moderation and impersonation problems. We 
 * Following puts the person's posts **that you may already see** in your feed. `visible_posts` is still the only visibility
   rule ([ADR 0001](0001-one-visibility-function.md)), so friends-only and private posts stay out and hidden posts stay hidden.
 * **Scales by construction.** "Who I follow" is a SQL subquery (`following_ids(user)`), never a Python list, so the feed is one
-  statement however many people someone follows (friends are still a Python list; that is the known limit in the roadmap). The
+  statement however many people someone follows (friends were a Python list at the time; [ADR 0014](0014-friend-lists-in-sql.md) made them a subquery too). The
   unique `(follower, followee)` index serves "who do I follow"; an index on `(followee, -id)` serves "who follows X" and its
   count. A test fails if the follow list is ever materialised.
 * A block removes follows in both directions and forbids new ones; someone who blocked you is a 404, as everywhere.

@@ -1,7 +1,7 @@
 from collections import Counter
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 
 from apps.accounts.models import User
 from apps.notifications.services import notify
@@ -9,10 +9,14 @@ from apps.notifications.services import notify
 from .models import Block, Follow, Friendship, FriendRequest
 
 
-def friend_ids(user):
-    """All friend user ids as a list (fine up to many thousands of friends)."""
-    rows = Friendship.objects.filter(Q(user1=user) | Q(user2=user)).values_list('user1_id', 'user2_id')
-    return [b if a == user.pk else a for a, b in rows]
+def friend_q(field, user):
+    """A filter keeping rows whose `field` (a user id column, e.g. 'author_id' or 'pk') is a friend of `user`.
+
+    Friends are stored as one canonical row per pair (user1 < user2), so a friend is "the other side" of a row either way
+    round. Both sides are SQL subqueries, never Python lists: a feed or a profile stays the same number of statements
+    however many friends someone has, and nothing is loaded just to be passed back to the database."""
+    return (Q(**{f'{field}__in': Friendship.objects.filter(user1=user).values('user2_id')})
+            | Q(**{f'{field}__in': Friendship.objects.filter(user2=user).values('user1_id')}))
 
 
 def blocked_ids(user):
@@ -92,8 +96,9 @@ def relationship_map(viewer, user_ids):
     """{user_id: friendship_status} for a batch of users (excludes 'self'/'none' defaults)."""
     ids = set(user_ids)
     result = {}
-    for fid in set(friend_ids(viewer)) & ids:
-        result[fid] = 'friends'
+    for a, b in (Friendship.objects.filter(Q(user1=viewer, user2_id__in=ids) | Q(user2=viewer, user1_id__in=ids))
+                 .values_list('user1_id', 'user2_id')):
+        result[b if a == viewer.pk else a] = 'friends'
     for rid in FriendRequest.objects.filter(sender=viewer, receiver_id__in=ids).values_list('receiver_id', flat=True):
         result[rid] = 'request_sent'
     for sid in FriendRequest.objects.filter(receiver=viewer, sender_id__in=ids).values_list('sender_id', flat=True):
@@ -104,43 +109,42 @@ def relationship_map(viewer, user_ids):
 
 
 def mutual_counts(viewer, user_ids):
-    """{user_id: number of friends you share} for a batch of users."""
-    mine = set(friend_ids(viewer))
+    """{user_id: number of friends you share} for a batch of users: two grouped queries, whichever side of the pair they are."""
     ids = set(user_ids)
-    if not mine or not ids:
+    if not ids:
         return {}
-    rows = Friendship.objects.filter(
-        Q(user1__in=mine, user2__in=ids) | Q(user2__in=mine, user1__in=ids)
-    ).values_list('user1_id', 'user2_id')
     counts = Counter()
-    for a, b in rows:
-        if a in mine and b in ids:
-            counts[b] += 1
-        if b in mine and a in ids:
-            counts[a] += 1
+    for mine_side, theirs in (('user2_id', 'user1_id'), ('user1_id', 'user2_id')):
+        rows = (Friendship.objects.filter(friend_q(mine_side, viewer), **{f'{theirs}__in': ids})
+                .order_by().values(theirs).annotate(c=Count('pk')))
+        for row in rows:
+            counts[row[theirs]] += row['c']
     return dict(counts)
+
+
+SUGGESTION_POOL = 500    # candidates read per direction; ranking among more than this is approximate
 
 
 def suggestions(viewer, limit=20):
     """People you may know: friends-of-friends ranked by mutual count, then newest users."""
-    mine = set(friend_ids(viewer))
-    exclude = mine | {viewer.pk} | blocked_ids(viewer)
+    exclude = {viewer.pk} | blocked_ids(viewer)
     exclude |= set(FriendRequest.objects.filter(sender=viewer).values_list('receiver_id', flat=True))
     exclude |= set(FriendRequest.objects.filter(receiver=viewer).values_list('sender_id', flat=True))
 
+    # A friend of a friend is the other side of a row whose one side is one of my friends; people who are already my friends
+    # are dropped in SQL, so my friend list is never loaded.
     counts = Counter()
-    if mine:
-        for a, b in Friendship.objects.filter(Q(user1__in=mine) | Q(user2__in=mine)).values_list('user1_id', 'user2_id'):
-            if a in mine and b not in exclude:
-                counts[b] += 1
-            if b in mine and a not in exclude:
-                counts[a] += 1
+    for mine_side, theirs in (('user1_id', 'user2_id'), ('user2_id', 'user1_id')):
+        rows = (Friendship.objects.filter(friend_q(mine_side, viewer)).exclude(friend_q(theirs, viewer)).exclude(**{f'{theirs}__in': exclude})
+                .order_by().values(theirs).annotate(c=Count('pk')).order_by('-c')[:SUGGESTION_POOL])
+        for row in rows:
+            counts[row[theirs]] += row['c']
     ranked = [uid for uid, _ in counts.most_common(limit)]
     users = {u.pk: u for u in User.objects.filter(pk__in=ranked, is_active=True)}
     result = [(users[i], counts[i]) for i in ranked if i in users]
     if len(result) < limit:
         taken = exclude | {u.pk for u, _ in result}
-        for u in User.objects.filter(is_active=True).exclude(pk__in=taken).order_by('-id')[: limit - len(result)]:
+        for u in User.objects.filter(is_active=True).exclude(friend_q('pk', viewer)).exclude(pk__in=taken).order_by('-id')[: limit - len(result)]:
             result.append((u, 0))
     return result
 

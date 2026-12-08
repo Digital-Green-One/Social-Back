@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Count, Exists, OuterRef
+from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.uploads import classify_upload, sanitize_image
-from apps.friends.services import blocked_ids, friend_ids
+from apps.friends.services import are_friends, blocked_ids, friend_q
 
 from .models import Story, StoryView
 from .serializers import StorySerializer
@@ -17,8 +17,8 @@ from .serializers import StorySerializer
 class StoryListCreateView(APIView):
     def get(self, request):
         me = request.user
-        authors = [me.pk, *(set(friend_ids(me)) - blocked_ids(me))]
-        qs = (Story.active().filter(author_id__in=authors).select_related('author')
+        hidden = blocked_ids(me)
+        qs = (Story.active().filter(Q(author=me) | friend_q('author_id', me)).exclude(author_id__in=hidden).select_related('author')
               .annotate(seen=Exists(StoryView.objects.filter(story=OuterRef('pk'), viewer=me)),
                         view_total=Count('views')).order_by('id'))
         groups = {}
@@ -62,7 +62,7 @@ class StoryViewMark(APIView):
     def post(self, request, pk):
         me = request.user
         story = get_object_or_404(Story.active(), pk=pk)
-        if story.author_id != me.pk and story.author_id not in friend_ids(me):
+        if story.author_id != me.pk and not are_friends(me, story.author):
             return Response(status=404)
         StoryView.objects.get_or_create(story=story, viewer=me)
         return Response(status=204)
