@@ -39,17 +39,19 @@ class CreditEntry(models.Model):
 
 
 class TopUp(models.Model):
-    """Someone paying the platform's own bKash/Nagad number to get credit. The payments service (PayMatch) proves the money arrived;
+    """Someone paying the platform's own bKash/Nagad number to get credit. The platform's own payment SMS (direct-payment engine) proves the money arrived;
     only then is credit posted. pending -> paid | cancelled; paid -> reversed (terminal: start a new top-up)."""
     PENDING, PAID, REVERSED, CANCELLED = 'pending', 'paid', 'reversed', 'cancelled'
     STATUSES = [PENDING, PAID, REVERSED, CANCELLED]
-    RECORD, GATEWAY, SELLER = 'PAYMENT_RECORD', 'GATEWAY', 'SELLER_CONFIRMED'     # what PayMatch says backs it (SELLER = a staff member's word)
+    RECORD, GATEWAY, SELLER = 'PAYMENT_RECORD', 'GATEWAY', 'SELLER_CONFIRMED'     # what backs it (SELLER = a staff member's word)
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='topups')
     amount = models.PositiveIntegerField()
     status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=PENDING)
     ref = models.CharField(max_length=40, unique=True, default=new_ref)
-    trx_id = models.CharField(max_length=20, blank=True)
+    claimed_trx_id = models.CharField(max_length=20, blank=True)
+    claimed_phone = models.CharField(max_length=11, blank=True)
+    claim_changes = models.PositiveSmallIntegerField(default=0)
     claim_state = models.CharField(max_length=20, blank=True)
     evidence = models.CharField(max_length=20, blank=True)
     instructions = models.JSONField(default=dict, blank=True)

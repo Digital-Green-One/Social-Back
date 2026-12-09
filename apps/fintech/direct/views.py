@@ -1,0 +1,106 @@
+from django.conf import settings
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import NotFound
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.fintech.models import Order
+from apps.marketplace import offers as offer_rules
+from apps.marketplace.views import listing_posts
+
+from . import claims, sales
+from .serializers import ClaimInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+
+
+def _ser(request, orders, many=False):
+    """The claim state of an order is a statement about ITS buyer's payment, computed from ITS seller's records only; both parties see it."""
+    items = list(orders) if many else [orders]
+    states = {}
+    for seller_id in {o.seller_id for o in items}:
+        mine = [o for o in items if o.seller_id == seller_id]
+        states.update(claims.claim_states(seller_id, mine))
+    return DirectOrderSerializer(orders, many=many, context={'request': request, 'states': states}).data
+
+
+def _order_for(request, pk):
+    """Visible to its buyer and its seller, nobody else (a stranger gets the same 404 as a missing id)."""
+    o = Order.objects.select_related('buyer', 'seller', 'listing__post').filter(pk=pk, funding=Order.DIRECT).first()
+    if o is None or request.user.pk not in (o.buyer_id, o.seller_id):
+        raise NotFound()
+    return o
+
+
+class SellerView(APIView):
+    """GET / PUT the numbers buyers pay to."""
+
+    def get(self, request):
+        return Response({'enabled': sales.enabled(), 'bkash_number': sales.seller_numbers(request.user)['bkash'],
+                         'nagad_number': sales.seller_numbers(request.user)['nagad']})
+
+    def put(self, request):
+        ser = SellerNumbersInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        p = sales.set_numbers(request.user, ser.validated_data['bkash_number'], ser.validated_data['nagad_number'])
+        return Response({'enabled': True, 'bkash_number': p.bkash_number, 'nagad_number': p.nagad_number})
+
+
+class SellerSmsView(APIView):
+    def post(self, request):
+        ser = SmsInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        return Response(sales.import_sms(request.user, ser.validated_data['text']))
+
+
+class ListingView(APIView):
+    """What the listing page needs. The buyer sees their own order; the seller sees the orders on the listing (with claim states)."""
+
+    def get(self, request, post_id):
+        post = get_object_or_404(listing_posts(request.user).select_related('listing', 'author'), pk=post_id)
+        listing, seller = post.listing, post.author
+        base = {'enabled': sales.enabled(), 'currency': settings.FINTECH_CURRENCY}
+        if not sales.enabled():
+            return Response({**base, 'can_pay': False, 'orders': []})
+        nums = sales.seller_numbers(seller)
+        ready = bool(nums['bkash'] or nums['nagad'])
+        if seller.pk == request.user.pk:
+            qs = (Order.objects.filter(listing=listing, funding=Order.DIRECT).exclude(status=Order.CANCELLED)
+                  .select_related('buyer', 'seller', 'listing__post').order_by('-id')[:20])
+            return Response({**base, 'can_pay': False, 'is_seller': True, 'seller_ready': ready, 'orders': _ser(request, qs, many=True)})
+        why = sales.refusal(listing, request.user)
+        mine = (Order.objects.filter(listing=listing, buyer=request.user, funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID])
+                .select_related('buyer', 'seller', 'listing__post').first())
+        return Response({**base, 'can_pay': why is None, 'reason': why, 'is_seller': False, 'seller_ready': ready,
+                         'amount': str(offer_rules.agreed_price(listing, request.user)), 'orders': [_ser(request, mine)] if mine else []})
+
+
+class PayView(APIView):
+    def post(self, request, post_id):
+        post = get_object_or_404(listing_posts(request.user).select_related('listing', 'author'), pk=post_id)
+        o = sales.place(post.listing, request.user)
+        return Response(_ser(request, Order.objects.select_related('buyer', 'seller', 'listing__post').get(pk=o.pk)), status=201)
+
+
+class OrderDetailView(APIView):
+    def get(self, request, pk):
+        return Response(_ser(request, _order_for(request, pk)))
+
+
+class ClaimView(APIView):
+    def post(self, request, pk):
+        o = _order_for(request, pk)
+        ser = ClaimInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        o = sales.claim(o, request.user, ser.validated_data['trx_id'], ser.validated_data['sender_phone'])
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class ConfirmView(APIView):
+    def post(self, request, pk):
+        o = sales.confirm_by_seller(_order_for(request, pk), request.user)
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class CancelView(APIView):
+    def post(self, request, pk):
+        o = sales.cancel(_order_for(request, pk), request.user)
+        return Response(_ser(request, _order_for(request, o.pk)))

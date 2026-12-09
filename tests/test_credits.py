@@ -1,11 +1,11 @@
-"""Credits: top up by paying the platform's own bKash/Nagad number (verified by the payments service, faked here), spend on boosting a
-listing, the Sponsored strip, and the staff tools. The ledger invariants (idempotent, append-only, balance == sum of entries)."""
+"""Credits: top up by paying the platform's own bKash/Nagad number (proved by the platform's own payment SMS, pasted by staff), spend on
+boosting a listing, the Sponsored strip, and the staff tools. The ledger invariants (idempotent, append-only, balance == sum of entries)."""
 import io
 import threading
 import time
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 from decimal import Decimal
-from unittest import mock
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -15,17 +15,17 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.credits import ledger
+from apps.credits import ledger, services
 from apps.credits.models import Boost, CreditAccount, CreditEntry, TopUp
 from apps.friends.services import block_user
 from apps.marketplace.models import Listing
 from apps.notifications.models import Notification
-from apps.payments.client import PayError
+from apps.fintech.models import PaymentRecord
+from apps.notifications.services import system_user
 
 from .base import Base, png
-from .test_payments import SECRET, FakePay, signed
 
-ON = dict(PAYMENTS_ENABLED=True, CREDITS_ENABLED=True, PAY_WEBHOOK_SECRET=SECRET, PAY_URL='http://pay.test', PAY_KEY_ID='pk_x', PAY_SECRET='psk_x',
+ON = dict(FINTECH_ENABLED=True, FINTECH_DIRECT_ENABLED=True, CREDITS_ENABLED=True,
           PLATFORM_BKASH_NUMBER='01999999999', PLATFORM_NAGAD_NUMBER='', CREDITS_TOPUP_MIN=100, CREDITS_TOPUP_MAX=5000, CREDITS_MAX_BALANCE=20000,
           BOOST_PRICES='1:50,3:120,7:250', BOOST_MAX_AHEAD_DAYS=30, SPONSORED_COUNT=4)
 
@@ -33,10 +33,6 @@ ON = dict(PAYMENTS_ENABLED=True, CREDITS_ENABLED=True, PAY_WEBHOOK_SECRET=SECRET
 @override_settings(**ON)
 class CreditCase(Base):
     def setUp(self):
-        self.fake = FakePay()
-        p = mock.patch('apps.payments.client.get_client', return_value=self.fake)
-        p.start()
-        self.addCleanup(p.stop)
         self.amy, self.bob, self.cat = self.make_user('amy'), self.make_user('bob'), self.make_user('cat')
         self.staff = self.make_user('staff', is_staff=True)
         self.ca, self.cb, self.cc, self.cs = (self.client_for(u) for u in (self.amy, self.bob, self.cat, self.staff))
@@ -56,27 +52,31 @@ class CreditCase(Base):
     def claim(self, tid, trx='ABC1234XYZ', client=None):
         return (client or self.ca).post(f'/api/credits/topups/{tid}/claim/', {'trx_id': trx, 'sender_phone': '01822222222'}, format='json')
 
+    def sms(self, amount=500, trx='ABC1234XYZ', phone='01822222222'):
+        """What the platform's phone received, with a message time on Bangladesh's clock shortly after the top-up was started."""
+        when = (timezone.now() + timedelta(minutes=1)).astimezone(ZoneInfo('Asia/Dhaka')).strftime('%d/%m/%Y %H:%M')
+        return f'You have received Tk {amount:,}.00 from {phone}. Fee Tk 0.00. Balance Tk 9,000.00. TrxID {trx} at {when}'
+
+    def paste(self, text):
+        r = self.cs.post('/api/credits/admin/sms/', {'text': text}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.data
+
     def fund(self, user=None, amount=500):
-        """Credit someone through the real path (top-up, claim, record present)."""
+        """Credit someone through the real path (top-up, claim, staff paste the platform's message)."""
         user = user or self.amy
         client = self.client_for(user)
         t = self.topup(client, amount)
         trx = f'FUND{user.pk}{t["id"]}ABC'
-        self.fake.records.add(trx)
-        self.assertEqual(self.claim(t['id'], trx, client).data['status'], 'paid')
+        self.claim(t['id'], trx, client)
+        self.paste(self.sms(amount, trx))
+        self.assertEqual(client.get(f'/api/credits/topups/{t["id"]}/').data['status'], 'paid')
 
     def balance(self, user=None):
         return ledger.balance(user or self.amy)
 
     def boost(self, lid, days=1, rid='req-0000001', client=None):
         return (client or self.ca).post(f'/api/credits/listings/{lid}/boost/', {'days': days, 'request_id': rid}, format='json')
-
-    def post_event(self, body, **kw):
-        raw, header = signed(body, **kw)
-        return self.client.post('/api/payments/webhook/', raw, content_type='application/json', HTTP_X_PAYMATCH_SIGNATURE=header)
-
-    def paid_event(self, ref, eid='e1', amount='500.00', **extra):
-        return {'id': eid, 'type': 'order.paid', 'created': 'x', 'data': {'external_ref': ref, 'amount': amount, 'trx_id': 'ABC1234XYZ', 'evidence': 'PAYMENT_RECORD', **extra}}
 
     def assertBooksAgree(self):
         self.assertEqual(ledger.mismatches(), [])
@@ -98,8 +98,8 @@ class SwitchTests(Base):
         with override_settings(**ON):
             self.assertEqual(self.ca.get('/api/marketplace/options/').data['credits_enabled'], True)
 
-    @override_settings(PAYMENTS_ENABLED=False, CREDITS_ENABLED=True)
-    def test_credits_need_the_payments_service_too(self):
+    @override_settings(FINTECH_DIRECT_ENABLED=False, CREDITS_ENABLED=True)
+    def test_credits_need_the_direct_payment_engine_too(self):
         self.assertEqual(self.ca.get('/api/credits/').data['enabled'], False)
 
     def test_staff_endpoints_refuse_everyone_else(self):
@@ -187,15 +187,11 @@ class ConcurrentSpendTests(TransactionTestCase):
 
 # ------------------------------------------------------------------------------------------------------------------ top up
 class TopUpTests(CreditCase):
-    def test_a_top_up_opens_an_order_on_the_platform_account(self):
+    def test_a_top_up_says_where_to_pay_and_credits_nothing_yet(self):
         d = self.topup(amount=500)
         self.assertEqual((d['status'], d['amount'], d['user']['username']), ('pending', 500, 'amy'))
-        self.assertEqual(d['instructions']['pay_to']['bkash'], '01711111111')
-        link, order = self.fake.calls[0], self.fake.calls[1]
-        self.assertEqual(link, ('link_seller', 'platform', 'Hubbly', '01999999999', ''))
-        name, seller, ref, buyer_id, buyer_name, title, amount = order
-        self.assertEqual((name, seller, buyer_id, buyer_name, title, amount), ('create_order', 'platform', self.amy.pk, 'Amy', 'Hubbly credit 500', Decimal(500)))
-        self.assertTrue(ref.startswith('hc_') and ref == TopUp.objects.get().ref)
+        self.assertEqual(d['instructions']['pay_to'], {'bkash': '01999999999', 'nagad': ''})
+        self.assertTrue(d['instructions']['reference'].startswith('hc_') and d['instructions']['reference'] == TopUp.objects.get().ref)
         self.assertEqual(self.balance(), 0)                                  # nothing is credited before the money is proven
 
     def test_the_amount_must_be_in_range(self):
@@ -203,7 +199,6 @@ class TopUpTests(CreditCase):
             r = self.ca.post('/api/credits/topups/', {'amount': bad}, format='json')
             self.assertEqual(r.status_code, 400, bad)
         self.assertFalse(TopUp.objects.exists())
-        self.assertEqual(self.fake.calls, [])
 
     def test_the_balance_cap_keeps_credit_a_voucher_not_savings(self):
         ledger.post(self.amy, 19800, 'adjust', 'big')
@@ -222,13 +217,6 @@ class TopUpTests(CreditCase):
         new = self.topup(amount=1000)
         self.assertNotEqual(old['id'], new['id'])
         self.assertEqual((TopUp.objects.get(pk=old['id']).status, TopUp.objects.get(pk=new['id']).status), ('cancelled', 'pending'))
-        self.assertEqual(self.fake.cancelled, [TopUp.objects.get(pk=old['id']).ref])
-
-    def test_when_the_service_is_down_there_is_no_leftover_top_up(self):
-        self.fake.fail = PayError('down', 'PAY_UNAVAILABLE', 503)
-        r = self.ca.post('/api/credits/topups/', {'amount': 500}, format='json')
-        self.assertEqual(r.status_code, 503)
-        self.assertFalse(TopUp.objects.exists())
 
     def test_a_claim_before_the_money_shows_waits(self):
         t = self.topup()
@@ -236,17 +224,29 @@ class TopUpTests(CreditCase):
         self.assertEqual((d['status'], d['claim_state'], d['trx_id']), ('pending', 'NOT_RECEIVED', 'ABC1234XYZ'))
         self.assertEqual(self.balance(), 0)
 
-    def test_a_claim_the_payment_record_backs_credits_the_account_once(self):
+    def test_a_claim_alone_credits_nothing_and_the_platforms_own_message_completes_it_once(self):
         t = self.topup(amount=500)
-        self.fake.records.add('ABC1234XYZ')
-        d = self.claim(t['id']).data
-        self.assertEqual((d['status'], d['evidence']), ('paid', 'PAYMENT_RECORD'))
+        self.claim(t['id'])
+        self.assertEqual(self.balance(), 0)
+        r = self.paste(self.sms(500))
+        self.assertEqual((r['created'], r['auto_applied']), (1, 1))
+        d = self.ca.get(f'/api/credits/topups/{t["id"]}/').data
+        self.assertEqual((d['status'], d['evidence'], d['claim_state']), ('paid', 'PAYMENT_RECORD', 'CONFIRMED'))
         self.assertEqual(self.balance(), 500)
         e = CreditEntry.objects.get()
         self.assertEqual((e.kind, e.amount, e.balance_after, e.ref), ('topup', 500, 500, f'topup:{TopUp.objects.get().ref}'))
         self.assertEqual(self.claim(t['id']).status_code, 400)               # already paid: no second credit
-        self.assertEqual(self.balance(), 500)
+        self.assertEqual(self.paste(self.sms(500))['duplicates'], 1)          # the same message again: nothing more
+        self.assertEqual((self.balance(), CreditEntry.objects.count()), (500, 1))
+        self.assertEqual(PaymentRecord.objects.get().seller_id, system_user().pk)
         self.assertBooksAgree()
+
+    def test_the_message_first_then_the_claim_also_completes_it(self):
+        t = self.topup(amount=500)
+        self.paste(self.sms(500))
+        self.assertEqual(self.balance(), 0)
+        self.claim(t['id'])
+        self.assertEqual(self.balance(), 500)
 
     def test_the_person_is_told_by_hubbly_itself(self):
         self.fund(self.amy, 500)
@@ -258,26 +258,12 @@ class TopUpTests(CreditCase):
         self.assertEqual(self.cb.get(f'/api/credits/topups/{t["id"]}/').status_code, 404)
         self.assertEqual(self.claim(t['id'], client=self.cb).status_code, 404)
 
-    def test_reading_the_page_catches_up_with_the_service(self):
-        t = self.topup(amount=500)
-        self.claim(t['id'])
-        self.fake.orders[TopUp.objects.get().ref].update(payment_status='PAID', evidence='PAYMENT_RECORD')      # the webhook is late
-        d = self.ca.get('/api/credits/').data
-        self.assertEqual((d['balance'], d['pending']), (500, None))
-        self.assertEqual(d['entries'][0]['amount'], 500)
-
     def test_the_credits_page_lists_the_rules_and_the_open_top_up(self):
         self.topup(amount=300)
         d = self.ca.get('/api/credits/').data
         self.assertEqual((d['enabled'], d['balance'], d['pending']['amount']), (True, 0, 300))
         self.assertEqual(d['topup'], {'min': 100, 'max': 5000, 'max_balance': 20000})
         self.assertEqual(d['boost_prices'], [{'days': 1, 'credits': 50}, {'days': 3, 'credits': 120}, {'days': 7, 'credits': 250}])
-
-    def test_the_page_still_loads_when_the_service_is_slow(self):
-        self.topup()
-        self.fake.fail = PayError('down', 'PAY_UNAVAILABLE', 503)
-        r = self.ca.get('/api/credits/')
-        self.assertEqual((r.status_code, r.data['pending']['amount']), (200, 500))
 
     def test_the_database_allows_one_open_top_up_per_person(self):
         self.topup()
@@ -286,48 +272,56 @@ class TopUpTests(CreditCase):
 
 
 # ------------------------------------------------------------------------------------------------------------------ the webhook
-class TopUpWebhookTests(CreditCase):
+class TopUpProofTests(CreditCase):
+    """What can and cannot credit an account."""
+
     def setUp(self):
         super().setUp()
         self.t = self.topup(amount=500)
         self.ref = TopUp.objects.get().ref
 
-    def test_a_signed_paid_event_credits_the_account(self):
-        r = self.post_event(self.paid_event(self.ref))
-        self.assertEqual((r.status_code, r.json()['result']), (200, 'topup_paid'))
-        self.assertEqual((self.balance(), TopUp.objects.get().status, TopUp.objects.get().evidence), (500, 'paid', 'PAYMENT_RECORD'))
+    def test_a_wrong_amount_credits_nothing_and_says_so(self):
+        d = self.claim(self.t['id']).data
+        self.paste(self.sms(5000))
+        d = self.ca.get(f'/api/credits/topups/{self.t["id"]}/').data
+        self.assertEqual((self.balance(), d['status'], d['claim_state']), (0, 'pending', 'AMOUNT_MISMATCH'))
 
-    def test_a_replay_or_a_second_event_for_the_same_order_credits_nothing_more(self):
-        self.post_event(self.paid_event(self.ref, eid='e1'))
-        self.assertEqual(self.post_event(self.paid_event(self.ref, eid='e1')).json()['result'], 'duplicate')
-        self.assertEqual(self.post_event(self.paid_event(self.ref, eid='e2')).json()['result'], 'topup_paid')
-        self.assertEqual((self.balance(), CreditEntry.objects.count(), Notification.objects.filter(verb='credits_added').count()), (500, 1, 1))
-        self.assertBooksAgree()
-
-    def test_the_claim_answer_and_the_webhook_together_credit_once(self):
-        self.fake.records.add('ABC1234XYZ')
+    def test_a_payment_from_another_phone_is_flagged_and_credits_nothing(self):
         self.claim(self.t['id'])
-        self.post_event(self.paid_event(self.ref))
-        self.assertEqual((self.balance(), CreditEntry.objects.count()), (500, 1))
+        self.paste(self.sms(500, phone='01877777777'))
+        d = self.ca.get(f'/api/credits/topups/{self.t["id"]}/').data
+        self.assertEqual((self.balance(), d['claim_state']), (0, 'OTHER_PAYER'))
 
-    def test_a_different_amount_credits_nothing(self):
-        r = self.post_event(self.paid_event(self.ref, amount='5000.00'))
-        self.assertEqual(r.json()['result'], 'amount_mismatch')
+    def test_one_payment_cannot_credit_two_people(self):
+        t2 = self.topup(self.cb, 500)
+        self.claim(self.t['id'])
+        self.claim(t2['id'], client=self.cb)                                    # the same TrxID claimed twice
+        self.paste(self.sms(500))
+        self.assertEqual((self.balance(self.amy), self.balance(self.bob)), (0, 0))
+        self.assertEqual(self.cb.get(f'/api/credits/topups/{t2["id"]}/').data['claim_state'], 'DUPLICATE_CLAIM')
+
+    def test_a_sellers_own_messages_never_credit_anyone(self):
+        """Only the platform's own records count for a top-up: a seller pasting a matching message into their own account changes nothing."""
+        from apps.fintech.direct import sales
+        sales.set_numbers(self.amy, '01811111111', '')
+        self.claim(self.t['id'])
+        sales.import_sms(self.amy, self.sms(500))
         self.assertEqual((self.balance(), TopUp.objects.get().status), (0, 'pending'))
 
-    def test_an_unknown_reference_is_acknowledged_and_ignored(self):
-        self.assertEqual(self.post_event(self.paid_event('hc_nope', eid='u1')).json()['result'], 'unknown')
-        self.assertEqual(self.balance(), 0)
+    def test_the_claim_can_only_be_changed_a_few_times(self):
+        for i in range(4):
+            self.assertEqual(self.claim(self.t['id'], f'TRX00000{i}').status_code, 200)
+        self.assertEqual(self.claim(self.t['id'], 'TRX000009').status_code, 400)
 
-    def test_a_forged_event_credits_nothing(self):
-        raw, header = signed(self.paid_event(self.ref), secret='not-the-secret')
-        r = self.client.post('/api/payments/webhook/', raw, content_type='application/json', HTTP_X_PAYMATCH_SIGNATURE=header)
-        self.assertEqual((r.status_code, self.balance()), (401, 0))
+    def test_a_malformed_claim_is_refused(self):
+        self.assertEqual(self.claim(self.t['id'], 'x!').status_code, 400)
+        r = self.ca.post(f'/api/credits/topups/{self.t["id"]}/claim/', {'trx_id': 'ABC1234XYZ', 'sender_phone': '123'}, format='json')
+        self.assertEqual(r.status_code, 400)
 
     def test_a_reversal_takes_the_credit_back(self):
-        self.post_event(self.paid_event(self.ref))
-        r = self.post_event({'id': 'r1', 'type': 'order.payment_reversed', 'data': {'external_ref': self.ref, 'amount': '500.00'}})
-        self.assertEqual(r.json()['result'], 'topup_reversed')
+        self.cs.post(f'/api/credits/admin/topups/{self.t["id"]}/confirm/')
+        self.assertEqual(self.balance(), 500)
+        services.mark_reversed(TopUp.objects.get())
         self.assertEqual((self.balance(), TopUp.objects.get().status), (0, 'reversed'))
         self.assertTrue(Notification.objects.filter(recipient=self.amy, verb='credits_reversed').exists())
         self.assertEqual(list(CreditEntry.objects.order_by('id').values_list('kind', 'amount')), [('topup', 500), ('reversal', -500)])
@@ -335,9 +329,9 @@ class TopUpWebhookTests(CreditCase):
 
     def test_a_reversal_after_the_credit_was_spent_leaves_a_negative_balance_that_blocks_spending(self):
         lid = self.sell()
-        self.post_event(self.paid_event(self.ref))
+        self.cs.post(f'/api/credits/admin/topups/{self.t["id"]}/confirm/')
         self.assertEqual(self.boost(lid, 7).status_code, 201)            # 250 spent, 250 left
-        self.post_event({'id': 'r1', 'type': 'order.payment_reversed', 'data': {'external_ref': self.ref, 'amount': '500.00'}})
+        services.mark_reversed(TopUp.objects.get())
         self.assertEqual(self.balance(), -250)
         r = self.boost(lid, 1, rid='req-0000002')
         self.assertEqual(r.status_code, 400)
@@ -346,17 +340,8 @@ class TopUpWebhookTests(CreditCase):
         self.assertBooksAgree()
 
     def test_a_reversal_of_an_unpaid_top_up_changes_nothing(self):
-        self.post_event({'id': 'r1', 'type': 'order.payment_reversed', 'data': {'external_ref': self.ref, 'amount': '500.00'}})
+        self.assertFalse(services.mark_reversed(TopUp.objects.get()))
         self.assertEqual((self.balance(), TopUp.objects.get().status), (0, 'pending'))
-
-    def test_a_reversed_top_up_is_final_a_late_paid_event_does_not_bring_it_back(self):
-        self.post_event(self.paid_event(self.ref, eid='e1'))
-        self.post_event({'id': 'r1', 'type': 'order.payment_reversed', 'data': {'external_ref': self.ref, 'amount': '500.00'}})
-        self.post_event(self.paid_event(self.ref, eid='e2'))
-        self.assertEqual((self.balance(), TopUp.objects.get().status), (0, 'reversed'))
-
-    def test_sales_events_still_reach_the_sales_handler(self):
-        self.assertEqual(self.post_event({'id': 'x9', 'type': 'order.paid', 'data': {'external_ref': 'hp_missing', 'amount': '1.00'}}).json()['result'], 'unknown')
 
 
 # ------------------------------------------------------------------------------------------------------------------ staff
@@ -364,10 +349,14 @@ class StaffTests(CreditCase):
     def test_staff_paste_the_platform_messages_and_the_top_up_completes(self):
         t = self.topup(amount=500)
         self.claim(t['id'])
-        r = self.cs.post('/api/credits/admin/sms/', {'text': 'You have received Tk 500.00 from 01822222222. TrxID ABC1234XYZ at 08/12/2026'}, format='json')
-        self.assertEqual(r.status_code, 200, r.content)
+        r = self.cs.post('/api/credits/admin/sms/', {'text': self.sms(500)}, format='json')
+        self.assertEqual((r.status_code, r.data['auto_applied']), (200, 1))
         self.assertEqual(self.balance(), 500)
-        self.assertEqual(self.fake.calls[-1][1], 'platform')
+
+    def test_a_message_that_cannot_be_read_is_shown_back(self):
+        r = self.paste('hello, your parcel is on the way')
+        self.assertEqual(r['created'], 0)
+        self.assertEqual(r['unparsed'] + r['ignored'], 1)
 
     def test_pasting_nothing_or_too_much_is_refused(self):
         self.assertEqual(self.cs.post('/api/credits/admin/sms/', {'text': ' \n\n '}, format='json').status_code, 400)
@@ -403,25 +392,11 @@ class StaffTests(CreditCase):
         self.assertEqual(ids('/api/credits/admin/topups/?all=1'), sorted([stale, claimed, fresh]))
         self.assertEqual(self.cs.get('/api/credits/admin/summary/').data['pending_topups'], 2)
 
-    def test_pasting_messages_only_rereads_claimed_top_ups_and_only_so_many(self):
-        for client, amount in ((self.ca, 500), (self.cb, 200), (self.cc, 300)):
-            self.claim(self.topup(client, amount)['id'], client=client)
-        quiet = self.client_for(self.make_user('dan'))
-        self.topup(quiet, 150)                                                    # not claimed: nothing for the service to match
-        self.fake.calls.clear()
-        self.cs.post('/api/credits/admin/sms/', {'text': 'x TrxID ZZZ999'}, format='json')
-        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == 'order'), 3)
-        self.fake.calls.clear()
-        with mock.patch('apps.credits.services.SMS_REFRESH_LIMIT', 2):
-            self.cs.post('/api/credits/admin/sms/', {'text': 'x TrxID ZZZ998'}, format='json')
-        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == 'order'), 2)
-
     def test_opening_credits_cancels_your_own_abandoned_top_up_but_not_a_claimed_one(self):
         stale = self.topup(self.ca, 500)['id']
         self.old(stale)
         self.assertIsNone(self.ca.get('/api/credits/').data['pending'])
         self.assertEqual(TopUp.objects.get(pk=stale).status, 'cancelled')
-        self.assertEqual(self.fake.cancelled, [TopUp.objects.get(pk=stale).ref])
         claimed = self.topup(self.ca, 300)['id']
         self.claim(claimed)
         self.old(claimed)

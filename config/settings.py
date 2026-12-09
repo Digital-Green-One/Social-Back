@@ -244,11 +244,11 @@ if TESTING:
     PAYMENTS_ENABLED = False     # tests that need it switch it on
 
 # Credits (ADR 0019): prepaid, non-withdrawable service credit (1 credit = 1 taka) that pays for boosting a listing. People top up by
-# paying the PLATFORM's own bKash/Nagad number, verified by the same payments service as a sale. Needs payments to be on.
+# paying the PLATFORM's own bKash/Nagad number, verified by the same direct-payment engine as a sale. Needs the fintech layer to be on.
 PLATFORM_BKASH_NUMBER = os.environ.get('PLATFORM_BKASH_NUMBER', '')
 PLATFORM_NAGAD_NUMBER = os.environ.get('PLATFORM_NAGAD_NUMBER', '')
 CREDITS_ENABLED = (os.environ['CREDITS_ENABLED'].lower() in ('1', 'true', 'yes', 'on') if 'CREDITS_ENABLED' in os.environ
-                   else bool(PAYMENTS_ENABLED and (PLATFORM_BKASH_NUMBER or PLATFORM_NAGAD_NUMBER)))
+                   else bool(os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 'true', 'yes', 'on') and (PLATFORM_BKASH_NUMBER or PLATFORM_NAGAD_NUMBER)))
 if TESTING:
     CREDITS_ENABLED = False
 CREDITS_TOPUP_MIN = int(os.environ.get('CREDITS_TOPUP_MIN', '100'))

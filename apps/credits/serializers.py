@@ -7,6 +7,7 @@ from .models import Boost, CreditEntry, TopUp
 
 class TopUpSerializer(serializers.ModelSerializer):
     user = MiniUserSerializer(read_only=True)
+    trx_id = serializers.CharField(source='claimed_trx_id', read_only=True)       # what the person says they paid with
 
     class Meta:
         model = TopUp

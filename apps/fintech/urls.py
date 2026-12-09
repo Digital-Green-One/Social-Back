@@ -1,8 +1,9 @@
-from django.urls import path
+from django.urls import include, path
 
 from . import views as v
 
 urlpatterns = [
+    path('direct/', include('apps.fintech.direct.urls')),
     path('', v.WalletView.as_view()),
     path('topups/', v.TopUpCreateView.as_view()),
     path('topups/<int:pk>/', v.TopUpDetailView.as_view()),

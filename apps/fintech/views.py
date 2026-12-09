@@ -111,7 +111,7 @@ class ListingBuyView(APIView):
         if not services.enabled():
             return Response({'enabled': False})
         why = orders.refusal(listing, request.user)
-        mine = Order.objects.filter(listing=listing).filter(Q(buyer=request.user) | Q(seller=request.user)).select_related('buyer', 'seller', 'listing').first()
+        mine = Order.objects.filter(listing=listing, funding=Order.WALLET).filter(Q(buyer=request.user) | Q(seller=request.user)).select_related('buyer', 'seller', 'listing').first()
         if mine is not None:
             orders.apply_deadline(mine)
             mine.refresh_from_db()
@@ -129,7 +129,7 @@ class ListingBuyView(APIView):
 
 
 def _order_for(request, pk):
-    o = Order.objects.select_related('buyer', 'seller', 'listing__post').filter(pk=pk).first()
+    o = Order.objects.select_related('buyer', 'seller', 'listing__post').filter(pk=pk, funding=Order.WALLET).first()   # direct orders have their own endpoints
     if o is None or (request.user.pk not in (o.buyer_id, o.seller_id) and not request.user.is_staff):
         raise NotFound()
     return o
@@ -138,7 +138,7 @@ def _order_for(request, pk):
 class OrderListView(APIView):
     def get(self, request):
         orders.apply_due(Order.objects.filter(Q(buyer=request.user) | Q(seller=request.user)))
-        qs = Order.objects.filter(Q(buyer=request.user) | Q(seller=request.user)).select_related('buyer', 'seller', 'listing')[:50]
+        qs = Order.objects.filter(funding=Order.WALLET).filter(Q(buyer=request.user) | Q(seller=request.user)).select_related('buyer', 'seller', 'listing')[:50]
         return Response({'results': s.OrderSerializer(qs, many=True, context={'request': request}).data})
 
 
@@ -178,7 +178,7 @@ class StaffResolveView(APIView):
     def post(self, request, pk):
         ser = s.ResolveInput(data=request.data)
         ser.is_valid(raise_exception=True)
-        o = orders.resolve(get_object_or_404(Order, pk=pk), request.user, ser.validated_data['outcome'], ser.validated_data['note'])
+        o = orders.resolve(get_object_or_404(Order, pk=pk, funding=Order.WALLET), request.user, ser.validated_data['outcome'], ser.validated_data['note'])
         return Response(s.OrderSerializer(Order.objects.select_related('buyer', 'seller', 'listing').get(pk=o.pk), context={'request': request}).data)
 
 

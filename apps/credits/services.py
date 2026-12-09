@@ -1,9 +1,10 @@
 """Credits: prepaid service credit that pays for boosting a listing (ADR 0019).
 
 Credit is a voucher for Hubbly's own service, not money: it cannot be withdrawn, sent to another person, or used to pay a seller.
-A person gets it by paying the *platform's own* bKash or Nagad number; the payments service (PayMatch) proves the money arrived,
-exactly as for a sale, and only then do we post credit. Spending is one database transaction (take the credit, create the boost)."""
+A person gets it by paying the *platform's own* bKash or Nagad number; the platform's own payment SMS (read by the same direct-payment
+engine as a sale) proves the money arrived, and only then do we post credit. Spending is one database transaction (take the credit, create the boost)."""
 import re
+from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
 
@@ -17,22 +18,19 @@ from rest_framework.exceptions import PermissionDenied
 from apps.marketplace.models import Listing
 from apps.notifications.models import Notification
 from apps.notifications.services import system_user
-from apps.payments import client as pay_client
-from apps.payments import services as pay
-from apps.payments.client import PayError
+from apps.fintech.direct import claims, engine, matcher, phone, sales
 from apps.core.live import push
 
 from . import ledger
 from .models import Boost, CreditEntry, TopUp
 
-PLATFORM = 'platform'                 # the platform's own seller id in the payments service
+MAX_CLAIM_CHANGES = 3
 STALE_AFTER = timedelta(hours=48)     # an unclaimed top-up this old is an abandoned one: hidden from staff, cancelled when its owner next looks
-SMS_REFRESH_LIMIT = 50                # most pending top-ups re-read after a paste (the webhook is the main path; this only makes it instant)
 REQUEST_ID = re.compile(r'^[A-Za-z0-9_-]{8,40}$')
 
 
 def enabled() -> bool:
-    return bool(settings.CREDITS_ENABLED and pay.enabled())
+    return bool(settings.CREDITS_ENABLED and sales.enabled() and (settings.PLATFORM_BKASH_NUMBER or settings.PLATFORM_NAGAD_NUMBER))
 
 
 def require_enabled():
@@ -56,11 +54,13 @@ def _tell(user, verb):
 
 
 # ---------------------------------------------------------------------------------------------------------------- top-up
-def _link_platform():
-    try:
-        pay_client.get_client().link_seller(PLATFORM, 'Hubbly', settings.PLATFORM_BKASH_NUMBER, settings.PLATFORM_NAGAD_NUMBER)
-    except PayError as e:
-        raise pay.as_validation(e)
+def platform():
+    """The platform's own payee. Its payment records are kept under the system user, exactly like a seller's."""
+    return system_user()
+
+
+def pay_to() -> dict:
+    return {'bkash': settings.PLATFORM_BKASH_NUMBER, 'nagad': settings.PLATFORM_NAGAD_NUMBER}
 
 
 def start_topup(user, amount) -> TopUp:
@@ -74,63 +74,74 @@ def start_topup(user, amount) -> TopUp:
         raise serializers.ValidationError({'amount': [f'Top up between {lo} and {hi}.']})
     if ledger.balance(user) + amount > cap:
         raise serializers.ValidationError({'amount': [f'Your balance cannot go above {cap}. Spend some credit first.']})
-    _link_platform()
-    client = pay_client.get_client()
     with transaction.atomic():
         live = TopUp.objects.select_for_update().filter(user=user, status=TopUp.PENDING).first()
-        if live is not None and live.amount != amount:          # a different amount: start over, the old order is not needed
-            try:
-                client.cancel(PLATFORM, live.ref)
-            except PayError:
-                pass
+        if live is not None and live.amount != amount:          # a different amount: start over
             live.status = TopUp.CANCELLED
             live.save(update_fields=['status', 'updated_at'])
             live = None
         if live is None:
             try:
-                live = TopUp.objects.create(user=user, amount=amount)
+                with transaction.atomic():
+                    live = TopUp(user=user, amount=amount)
+                    live.instructions = {'pay_to': pay_to(), 'reference': live.ref}
+                    live.save()
             except IntegrityError:
                 live = TopUp.objects.get(user=user, status=TopUp.PENDING)
-        try:
-            order = client.create_order(PLATFORM, live.ref, user.pk, user.full_name or user.username, f'Hubbly credit {live.amount}', Decimal(live.amount))
-        except PayError as e:
-            raise pay.as_validation(e)
-        return _apply(live, order)
+        return live
 
 
-def _apply(topup: TopUp, order: dict, evidence: str = '') -> TopUp:
-    topup.trx_id = order.get('claimed_trx_id') or topup.trx_id
-    topup.claim_state = order.get('claim_state', '') or ''
-    topup.instructions = {'pay_to': order.get('pay_to', {}), 'reference': order.get('reference', '')}
-    topup.save(update_fields=['trx_id', 'claim_state', 'instructions', 'updated_at'])
-    if order.get('payment_status') == 'PAID':
-        mark_paid(topup, order.get('evidence') or evidence)
+def _states(topups) -> dict:
+    items = list(topups)
+    ids = {t.claimed_trx_id for t in items if t.claimed_trx_id}
+    claimers = defaultdict(set)
+    if ids:
+        for pk, trx in TopUp.objects.filter(status__in=[TopUp.PENDING, TopUp.PAID], claimed_trx_id__in=ids).values_list('pk', 'claimed_trx_id'):
+            claimers[trx].add(pk)
+    return claims.compute(items, claims.records_for(platform().pk, items), claimers)
+
+
+def _sync_state(topup: TopUp) -> TopUp:
+    state = _states([topup])[topup.pk]
+    if state != topup.claim_state:
+        topup.claim_state = state
+        TopUp.objects.filter(pk=topup.pk).update(claim_state=state)
     return topup
 
 
 def claim(topup: TopUp, user, trx_id: str, sender_phone: str) -> TopUp:
+    """The person says how they paid. It only points at a payment; the platform's own records settle it."""
     require_enabled()
     if topup.user_id != user.pk:
         raise PermissionDenied()
-    if topup.status != TopUp.PENDING:
-        raise serializers.ValidationError({'detail': f'This top-up is already {topup.status}.'})
     try:
-        order = pay_client.get_client().claim(PLATFORM, topup.ref, trx_id.strip(), pay.normalize_phone(sender_phone))
-    except PayError as e:
-        raise pay.as_validation(e)
-    return _apply(topup, order, TopUp.RECORD)
+        trx, ph = phone.normalize_trx(trx_id), phone.normalize(sender_phone)
+    except ValueError as e:
+        raise serializers.ValidationError({'detail': str(e)})
+    with transaction.atomic():
+        t = TopUp.objects.select_for_update().select_related('user').get(pk=topup.pk)
+        if t.status != TopUp.PENDING:
+            raise serializers.ValidationError({'detail': f'This top-up is already {t.status}.'})
+        if (t.claimed_trx_id, t.claimed_phone) != (trx, ph):
+            if t.claimed_trx_id and t.claim_changes >= MAX_CLAIM_CHANGES:
+                raise serializers.ValidationError({'detail': 'You have changed the transaction id too many times. Ask staff to confirm it.'})
+            if t.claimed_trx_id:
+                t.claim_changes += 1
+            t.claimed_trx_id, t.claimed_phone = trx, ph
+            t.save(update_fields=['claimed_trx_id', 'claimed_phone', 'claim_changes', 'updated_at'])
+    engine.rematch(platform())
+    return refresh(t)
 
 
 def staff_confirm(topup: TopUp, staff) -> TopUp:
     """A staff member saw the money arrive but there is no payment message to match: their word, labelled as such."""
     require_enabled()
-    if topup.status != TopUp.PENDING:
-        raise serializers.ValidationError({'detail': f'This top-up is already {topup.status}.'})
-    try:
-        order = pay_client.get_client().confirm(PLATFORM, topup.ref)
-    except PayError as e:
-        raise pay.as_validation(e)
-    return _apply(topup, order, TopUp.SELLER)
+    with transaction.atomic():
+        t = TopUp.objects.select_for_update().get(pk=topup.pk)
+        if t.status != TopUp.PENDING:
+            raise serializers.ValidationError({'detail': f'This top-up is already {t.status}.'})
+        mark_paid(t, TopUp.SELLER)
+    return refresh(t)
 
 
 def waiting(include_stale: bool = False):
@@ -138,50 +149,47 @@ def waiting(include_stale: bool = False):
     a top-up never pay; those stay out of the way instead of burying the real ones."""
     qs = TopUp.objects.filter(status=TopUp.PENDING)
     if not include_stale:
-        qs = qs.filter(Q(trx_id__gt='') | Q(created_at__gte=timezone.now() - STALE_AFTER))
+        qs = qs.filter(Q(claimed_trx_id__gt='') | Q(created_at__gte=timezone.now() - STALE_AFTER))
     return qs
 
 
 def expire_stale(user) -> None:
     """Cancel this person's abandoned top-up (never claimed, older than STALE_AFTER) so it does not wait forever."""
-    for t in TopUp.objects.filter(user=user, status=TopUp.PENDING, trx_id='', created_at__lt=timezone.now() - STALE_AFTER):
-        if enabled():
-            try:
-                pay_client.get_client().cancel(PLATFORM, t.ref)
-            except PayError:
-                pass
-        TopUp.objects.filter(pk=t.pk, status=TopUp.PENDING, trx_id='').update(status=TopUp.CANCELLED)
+    TopUp.objects.filter(user=user, status=TopUp.PENDING, claimed_trx_id='', created_at__lt=timezone.now() - STALE_AFTER).update(status=TopUp.CANCELLED)
 
 
 def refresh(topup: TopUp) -> TopUp:
-    if topup.status != TopUp.PENDING or not enabled():
-        return topup
-    try:
-        order = pay_client.get_client().order(PLATFORM, topup.ref)
-    except PayError as e:
-        raise pay.as_validation(e)
-    return _apply(topup, order)
+    """Re-read the stored row and what the platform's records say about its claim."""
+    topup.refresh_from_db()
+    return _sync_state(topup) if topup.claimed_trx_id else topup
 
 
 def import_sms(text: str) -> dict:
-    """Staff paste the payment messages the platform's number received; the service matches them to open top-ups."""
+    """Staff paste the payment messages the platform's number received; each is recorded once and matched to the open top-ups."""
     require_enabled()
-    messages = [m.strip() for m in re.split(r'\n\s*\n', text or '') if m.strip()]
-    if not messages:
-        raise serializers.ValidationError({'text': ['Paste at least one payment message.']})
-    if len(messages) > 50:
-        raise serializers.ValidationError({'text': ['Paste at most 50 messages at a time.']})
-    _link_platform()
-    try:
-        summary = pay_client.get_client().sms(PLATFORM, messages)
-    except PayError as e:
-        raise pay.as_validation(e)
-    for t in TopUp.objects.filter(status=TopUp.PENDING, trx_id__gt='').order_by('-id')[:SMS_REFRESH_LIMIT]:      # only claimed ones can be matched
-        try:
-            refresh(t)
-        except (PayError, serializers.ValidationError):
-            pass
-    return summary
+    return engine.import_messages(platform(), text).as_dict()
+
+
+class TopUpSource(engine.Source):
+    """Lets the direct-payment engine settle a top-up from a record of the platform's own number."""
+    kind = 'topup'
+
+    def views(self, seller):
+        if seller.pk != platform().pk:
+            return []
+        return [matcher.OrderView(t.pk, t.ref, t.claimed_phone, t.claimed_trx_id, Decimal(t.amount), t.created_at)
+                for t in TopUp.objects.filter(status=TopUp.PENDING).order_by('-created_at')[:500]]
+
+    def settle(self, pk: int, rec) -> bool:
+        t = TopUp.objects.select_for_update().filter(pk=pk).first()
+        if t is None or t.status != TopUp.PENDING or rec.amount != Decimal(t.amount):
+            return False
+        rec.settled_ref = t.ref
+        rec.save(update_fields=['settled_ref'])
+        return mark_paid(t, TopUp.RECORD)
+
+
+engine.register(TopUpSource())
 
 
 def mark_paid(topup: TopUp, evidence: str = '') -> bool:
@@ -216,23 +224,6 @@ def mark_reversed(topup: TopUp) -> bool:
         ledger.post(t.user, -t.amount, CreditEntry.REVERSAL, f'topup-reversal:{t.ref}', floor=False, note=f'Reversed top-up {t.ref}')
         _tell(t.user, 'credits_reversed')
     return True
-
-
-def handle_event(kind: str, data: dict):
-    """A signed event from the payments service about one of our top-up orders. Returns a word for the log, or None when the order
-    is not a top-up (the caller then tries other kinds of order)."""
-    t = TopUp.objects.filter(ref=data.get('external_ref', '')).first()
-    if t is None:
-        return None
-    if kind == 'order.paid':
-        if Decimal(str(data.get('amount', '0'))) != Decimal(t.amount):
-            return 'amount_mismatch'
-        t.trx_id = data.get('trx_id') or t.trx_id
-        t.save(update_fields=['trx_id', 'updated_at'])
-        mark_paid(t, data.get('evidence', ''))
-        return 'topup_paid' if t.status == TopUp.PAID else 'topup_ignored'
-    mark_reversed(t)
-    return 'topup_reversed'
 
 
 # ---------------------------------------------------------------------------------------------------------------- boost

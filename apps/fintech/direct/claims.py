@@ -15,26 +15,18 @@ OTHER_PAYER = 'OTHER_PAYER'            # the payment came from a different phone
 FLAGGED = {NOT_RECEIVED, USED_BY_OTHER, DUPLICATE_CLAIM, AMOUNT_MISMATCH, OTHER_PAYER}
 
 
-def claim_states(seller_id: int, orders) -> dict[int, str]:
-    """`orders` are one seller's direct orders. Returns {order.pk: state}."""
-    from apps.fintech.models import Order, PaymentRecord
-    out = {o.pk: NONE for o in orders}
-    claimed = [o for o in orders if o.claimed_trx_id]
-    if not claimed:
-        return out
-    ids = {o.claimed_trx_id for o in claimed}
-    records = defaultdict(list)
-    for r in PaymentRecord.objects.filter(seller_id=seller_id, trx_id__in=ids):
-        records[r.trx_id].append(r)
-    claimers = defaultdict(set)
-    for pk, t in (Order.objects.filter(funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID], claimed_trx_id__in=ids,
-                                       listing__post__author_id=seller_id).values_list('pk', 'claimed_trx_id')):
-        claimers[t].add(pk)
-    for o in claimed:
-        recs = records.get(o.claimed_trx_id, [])
+def compute(items, records_by_trx: dict, claimers: dict) -> dict:
+    """Pure: `items` have pk, ref, amount, claimed_trx_id, claimed_phone. `records_by_trx` {trx: [PaymentRecord]} (the seller's own);
+    `claimers` {trx: {pk}} (every open or settled item of that seller claiming it). Returns {pk: state}."""
+    out = {}
+    for o in items:
+        if not o.claimed_trx_id:
+            out[o.pk] = NONE
+            continue
+        recs = records_by_trx.get(o.claimed_trx_id, [])
         if any(r.settled_ref == o.ref for r in recs):
             out[o.pk] = CONFIRMED
-        elif len(claimers[o.claimed_trx_id]) > 1:
+        elif len(claimers.get(o.claimed_trx_id, ())) > 1:
             out[o.pk] = DUPLICATE_CLAIM
         elif not recs:
             out[o.pk] = NOT_RECEIVED
@@ -47,3 +39,25 @@ def claim_states(seller_id: int, orders) -> dict[int, str]:
         else:
             out[o.pk] = RECEIVED_PENDING
     return out
+
+
+def records_for(seller_id: int, items) -> dict:
+    from apps.fintech.models import PaymentRecord
+    ids = {o.claimed_trx_id for o in items if o.claimed_trx_id}
+    out = defaultdict(list)
+    if ids:
+        for r in PaymentRecord.objects.filter(seller_id=seller_id, trx_id__in=ids):
+            out[r.trx_id].append(r)
+    return out
+
+
+def claim_states(seller_id: int, orders) -> dict[int, str]:
+    """For one seller's direct orders. Returns {order.pk: state}."""
+    from apps.fintech.models import Order
+    ids = {o.claimed_trx_id for o in orders if o.claimed_trx_id}
+    claimers = defaultdict(set)
+    if ids:
+        for pk, t in (Order.objects.filter(funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID], claimed_trx_id__in=ids,
+                                           seller_id=seller_id).values_list('pk', 'claimed_trx_id')):
+            claimers[t].add(pk)
+    return compute(orders, records_for(seller_id, orders), claimers)
