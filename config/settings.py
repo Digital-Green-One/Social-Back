@@ -262,6 +262,8 @@ SPONSORED_COUNT = int(os.environ.get('SPONSORED_COUNT', '4'))
 # play money (a practice provider); 'live' refuses the practice provider and needs a real provider to be configured.
 FINTECH_ENABLED = os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 'true', 'yes', 'on')
 FINTECH_MODE = os.environ.get('FINTECH_MODE', 'practice')
+# Paying a seller's own bKash/Nagad number, proved by the seller's payment SMS (real money, never held by Hubbly). On whenever the fintech layer is.
+FINTECH_DIRECT_ENABLED = os.environ.get('FINTECH_DIRECT_ENABLED', 'true').lower() in ('1', 'true', 'yes', 'on')
 if TESTING:
     FINTECH_ENABLED = False
 FINTECH_TOPUP_MIN = int(os.environ.get('FINTECH_TOPUP_MIN', '50'))

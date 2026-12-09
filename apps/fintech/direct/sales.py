@@ -1,0 +1,227 @@
+"""Paying a seller directly with real money.
+
+The buyer sends the agreed price to the seller's OWN bKash/Nagad number, then tells us the transaction id and the number they paid
+from (a CLAIM). The seller's payment SMS is the proof (engine.py). When a record settles the order the listing is marked sold to
+that buyer, which is what makes their review a verified purchase. Hubbly holds nothing and posts nothing to the ledger.
+
+A seller can also confirm by hand ("I got it"): that settles the order too, but it is recorded as the seller's word, not a payment record.
+Unlike the wallet's practice money, this has real-world effects (sold, sold-to, verified purchase)."""
+import re
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
+
+from apps.friends.services import is_blocked_between
+from apps.marketplace import offers as offer_rules
+from apps.marketplace.models import Listing, Offer
+from apps.notifications.services import notify, notify_many
+from apps.posts.models import SavedPost
+
+from apps.fintech import ledger
+from apps.fintech.models import FintechProfile, Order, PaymentRecord
+
+from . import claims, engine, matcher, phone
+
+MAX_CLAIM_CHANGES = 3
+EVIDENCE_RECORD, EVIDENCE_SELLER = 'PAYMENT_RECORD', 'SELLER_CONFIRMED'
+
+
+def enabled() -> bool:
+    return bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED)
+
+
+def require_enabled():
+    if not enabled():
+        raise serializers.ValidationError({'detail': 'Paying the seller directly is not set up on this server yet.'})
+
+
+# ---------------------------------------------------------------------------------------------------------------- seller
+def set_numbers(user, bkash: str, nagad: str) -> FintechProfile:
+    require_enabled()
+    try:
+        bkash = phone.normalize(bkash) if bkash else ''
+        nagad = phone.normalize(nagad) if nagad else ''
+    except ValueError as e:
+        raise serializers.ValidationError({'detail': str(e)})
+    if not (bkash or nagad):
+        raise serializers.ValidationError({'detail': 'Give at least one bKash or Nagad number.'})
+    p, _ = FintechProfile.objects.update_or_create(user=user, defaults={'bkash_number': bkash, 'nagad_number': nagad})
+    return p
+
+
+def seller_numbers(seller) -> dict:
+    p = FintechProfile.objects.filter(user=seller).first()
+    return {'bkash': p.bkash_number if p else '', 'nagad': p.nagad_number if p else ''}
+
+
+def import_sms(seller, text: str) -> dict:
+    """The seller pastes the payment SMS they received; each is recorded once and matched to their open orders."""
+    require_enabled()
+    nums = seller_numbers(seller)
+    if not (nums['bkash'] or nums['nagad']):
+        raise serializers.ValidationError({'detail': 'Set your bKash or Nagad number first.'})
+    return engine.import_messages(seller, text).as_dict()
+
+
+# ---------------------------------------------------------------------------------------------------------------- buyer
+def refusal(listing: Listing, buyer):
+    """Why this person cannot pay this listing directly, or None."""
+    seller = listing.post.author
+    if not enabled():
+        return 'Paying the seller directly is not set up on this server yet.'
+    if seller.pk == buyer.pk:
+        return 'You cannot pay for your own listing.'
+    if is_blocked_between(seller, buyer):
+        return 'You cannot pay for this listing.'
+    if listing.status != Listing.AVAILABLE:
+        return 'This listing has been sold.'
+    if listing.currency != settings.FINTECH_CURRENCY:
+        return f'Online payment is available for listings priced in {settings.FINTECH_CURRENCY}.'
+    nums = seller_numbers(seller)
+    if not (nums['bkash'] or nums['nagad']):
+        return 'The seller has not set up payments yet. Ask them in the chat.'
+    return None
+
+
+def _live(listing, buyer):
+    return Order.objects.select_for_update().filter(listing=listing, buyer=buyer, funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID]).first()
+
+
+def place(listing: Listing, buyer) -> Order:
+    """Start (or return) the buyer's direct order for this listing. Idempotent; a renegotiated price starts a fresh order."""
+    require_enabled()
+    why = refusal(listing, buyer)
+    if why:
+        if is_blocked_between(listing.post.author, buyer):
+            raise PermissionDenied(why)
+        raise serializers.ValidationError({'detail': why})
+    amount = ledger.q(offer_rules.agreed_price(listing, buyer))
+    if amount <= 0:
+        raise serializers.ValidationError({'detail': 'This listing has no price to pay. Ask the seller in the chat.'})
+    seller = listing.post.author
+    with transaction.atomic():
+        live = _live(listing, buyer)
+        if live is not None and live.status == Order.PAID:
+            return live
+        if live is not None and live.amount != amount:
+            live.status = Order.CANCELLED
+            live.save(update_fields=['status', 'updated_at'])
+            live = None
+        if live is None:
+            order = Order(listing=listing, title=listing.title, buyer=buyer, seller=seller, amount=amount, currency=listing.currency,
+                          funding=Order.DIRECT, practice=False, status=Order.AWAITING)
+            order.request_key = f'direct:{order.ref}'
+            try:
+                with transaction.atomic():
+                    order.save()
+            except IntegrityError:
+                return Order.objects.get(listing=listing, buyer=buyer, funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID])
+            live = order
+    return live
+
+
+def pay_to(order: Order) -> dict:
+    nums = seller_numbers(order.seller)
+    return {'bkash': nums['bkash'], 'nagad': nums['nagad'], 'amount': str(order.amount), 'reference': order.ref}
+
+
+def claim(order: Order, buyer, trx_id: str, sender_phone: str) -> Order:
+    """The buyer says how they paid. A claim only ever points at a payment; it never settles anything by itself."""
+    require_enabled()
+    try:
+        trx, ph = phone.normalize_trx(trx_id), phone.normalize(sender_phone)
+    except ValueError as e:
+        raise serializers.ValidationError({'detail': str(e)})
+    with transaction.atomic():
+        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        if o.buyer_id != buyer.pk:
+            raise PermissionDenied()
+        if o.funding != Order.DIRECT or o.status != Order.AWAITING:
+            raise serializers.ValidationError({'detail': f'This order is {o.status}.'})
+        if (o.claimed_trx_id, o.claimed_phone) != (trx, ph):
+            if o.claimed_trx_id and o.claim_changes >= MAX_CLAIM_CHANGES:
+                raise serializers.ValidationError({'detail': 'You have changed the transaction id too many times. Ask the seller to confirm it.'})
+            if o.claimed_trx_id:
+                o.claim_changes += 1
+            o.claimed_trx_id, o.claimed_phone = trx, ph
+            o.save(update_fields=['claimed_trx_id', 'claimed_phone', 'claim_changes', 'updated_at'])
+    engine.rematch(o.seller)                       # the payment may already be in the seller's records
+    o.refresh_from_db()
+    return o
+
+
+def confirm_by_seller(order: Order, seller) -> Order:
+    """The seller says the money arrived. Settles the order, recorded as the seller's word (no payment record behind it)."""
+    require_enabled()
+    with transaction.atomic():
+        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        if o.seller_id != seller.pk:
+            raise PermissionDenied('Only the seller can confirm a payment.')
+        if o.funding != Order.DIRECT or o.status != Order.AWAITING:
+            raise serializers.ValidationError({'detail': f'This order is {o.status}.'})
+        _complete(o, EVIDENCE_SELLER)
+    return o
+
+
+def cancel(order: Order, buyer) -> Order:
+    with transaction.atomic():
+        o = Order.objects.select_for_update().get(pk=order.pk)
+        if o.buyer_id != buyer.pk:
+            raise PermissionDenied()
+        if o.funding != Order.DIRECT or o.status != Order.AWAITING:
+            raise serializers.ValidationError({'detail': f'This order is {o.status}.'})
+        o.status = Order.CANCELLED
+        o.save(update_fields=['status', 'updated_at'])
+    return o
+
+
+def states(seller, orders) -> dict[int, str]:
+    return claims.claim_states(seller.pk, orders)
+
+
+# ---------------------------------------------------------------------------------------------------------------- the sale
+def _complete(o: Order, evidence: str) -> None:
+    """Caller holds the order lock and checked it is AWAITING. Marks it paid and the listing sold to this buyer, and tells both people."""
+    o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
+    o.save(update_fields=['status', 'paid_at', 'evidence', 'updated_at'])
+    seller, buyer = o.seller, o.buyer
+    if o.listing_id is None:
+        return
+    listing = Listing.objects.select_for_update().get(pk=o.listing_id)
+    if listing.status == Listing.AVAILABLE:
+        listing.status, listing.sold_to = Listing.SOLD, buyer
+        listing.save(update_fields=['status', 'sold_to'])
+        listing.offers.filter(status=Offer.PENDING).update(status=Offer.CLOSED)
+        notify_many(SavedPost.objects.filter(post=listing.post).exclude(user_id=buyer.pk).values_list('user_id', flat=True),
+                    seller, 'listing_sold', post=listing.post)
+        notify(buyer, seller, 'sold_to_you', post=listing.post)
+    # (a listing already sold to someone else keeps its buyer; the seller is still told that money arrived, and must refund it)
+    notify(seller, buyer, 'payment_received', post=listing.post)
+    notify(buyer, seller, 'payment_confirmed', post=listing.post)
+    Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
+
+
+class OrderSource(engine.Source):
+    kind = 'order'
+
+    def views(self, seller):
+        qs = (Order.objects.filter(seller=seller, funding=Order.DIRECT, status=Order.AWAITING).order_by('-created_at')[:500])
+        return [matcher.OrderView(o.pk, o.ref, o.claimed_phone, o.claimed_trx_id, o.amount, o.created_at) for o in qs]
+
+    def settle(self, pk: int, rec: PaymentRecord) -> bool:
+        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').filter(pk=pk, seller_id=rec.seller_id).first()
+        if o is None or o.status != Order.AWAITING or o.funding != Order.DIRECT:
+            return False
+        if rec.amount != o.amount:                      # never settle for a different amount than we asked for
+            return False
+        rec.settled_ref = o.ref
+        rec.save(update_fields=['settled_ref'])
+        _complete(o, EVIDENCE_RECORD)
+        return True
+
+
+engine.register(OrderSource())

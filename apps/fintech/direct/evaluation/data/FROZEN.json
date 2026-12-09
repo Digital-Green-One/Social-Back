@@ -1,0 +1,15 @@
+{
+  "frozen_at": "2026-12-06T16:14:41",
+  "note": "Generator and hold-out set frozen BEFORE any matcher score was computed or any threshold tuned. Tune on dev.json only.",
+  "generator_sha256": "c04e81bc399f473b51438bca8d0b580c3e9f83c5687c07d066ece4438db07ecb",
+  "dev": {
+    "seed": 7,
+    "cases": 1500,
+    "sha256": "92d2b1c4a61bab4c6f8ff0d5fad23d7132b6cd83b34950cecaae9ba25cab7570"
+  },
+  "holdout": {
+    "seed": 20261206,
+    "cases": 2000,
+    "sha256": "18ee99cc889c604d53a09edc07ac0483e66124131298eb4d0b2c45c4060d203f"
+  }
+}

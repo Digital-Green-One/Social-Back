@@ -95,6 +95,8 @@ class FintechProfile(models.Model):
     listings or reviews, and only people who both switched it on can trade with it."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='fintech_profile')
     practice = models.BooleanField(default=False)
+    bkash_number = models.CharField(max_length=11, blank=True)    # where buyers send money for a direct (real) purchase: the seller's OWN numbers
+    nagad_number = models.CharField(max_length=11, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 
@@ -113,8 +115,12 @@ class Order(models.Model):
     staff decide a dispute.   funded -> shipped -> released;  funded|shipped -> refunded;  shipped -> disputed -> released|refunded.
     A *practice* order (play money) never touches the real listing: no sold status, no sold-to, no verified purchase."""
     FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED = 'funded', 'shipped', 'released', 'refunded', 'disputed'
-    STATUSES = [FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED]
-    LIVE = [FUNDED, SHIPPED, DISPUTED]          # the money is still set aside
+    # A DIRECT order (real money, the buyer pays the seller's own bKash/Nagad number, proved by the seller's SMS) has no escrow and posts nothing
+    # to the ledger: awaiting -> paid | cancelled.
+    AWAITING, PAID, CANCELLED = 'awaiting', 'paid', 'cancelled'
+    STATUSES = [FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED, AWAITING, PAID, CANCELLED]
+    LIVE = [FUNDED, SHIPPED, DISPUTED]          # wallet orders: the money is still set aside
+    WALLET, DIRECT = 'wallet', 'direct'
 
     listing = models.ForeignKey('marketplace.Listing', null=True, on_delete=models.SET_NULL, related_name='fintech_orders')
     title = models.CharField(max_length=120)                      # kept if the listing is later deleted
@@ -123,7 +129,7 @@ class Order(models.Model):
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, default='BDT')
-    funding = models.CharField(max_length=10, default='wallet')   # 'direct' (seller paid directly, verified) arrives with the next step
+    funding = models.CharField(max_length=10, default='wallet')   # wallet (escrow) | direct (seller paid directly, verified)
     practice = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=FUNDED)
     ref = models.CharField(max_length=40, unique=True, default=new_order_ref)
@@ -131,6 +137,12 @@ class Order(models.Model):
     deadline_at = models.DateTimeField(null=True, blank=True)     # funded: seller must ship by then (else refund); shipped: auto-release
     shipped_at = models.DateTimeField(null=True, blank=True)
     released_at = models.DateTimeField(null=True, blank=True)
+    # direct orders: what the buyer says they paid with (a claim, checked against the seller's own payment messages)
+    claimed_trx_id = models.CharField(max_length=20, blank=True)
+    claimed_phone = models.CharField(max_length=11, blank=True)
+    claim_changes = models.PositiveSmallIntegerField(default=0)
+    evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | SELLER_CONFIRMED
+    paid_at = models.DateTimeField(null=True, blank=True)
     dispute_reason = models.CharField(max_length=500, blank=True)
     resolution_note = models.CharField(max_length=500, blank=True)
     resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
@@ -140,6 +152,37 @@ class Order(models.Model):
     class Meta:
         ordering = ['-id']
         constraints = [
-            models.UniqueConstraint(fields=['listing'], condition=Q(status__in=['funded', 'shipped', 'disputed']), name='one_live_order_per_listing'),
+            # Practice money must never get in the way of a real sale, so each kind has its own rule.
+            models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=True, status__in=['funded', 'shipped', 'disputed']), name='one_live_practice_order_per_listing'),
+            models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=False, status__in=['funded', 'shipped', 'disputed']), name='one_live_wallet_order_per_listing'),
+            models.UniqueConstraint(fields=['listing', 'buyer'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_buyer'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_order_amount_positive'),
         ]
+
+
+class PaymentRecord(models.Model):
+    """A payment the seller's own phone received, read from their payment SMS: evidence that money ARRIVED, the only thing that can settle a
+    direct order. (seller, provider, trx_id) is unique, so pasting the same message twice counts once. `settled_ref` is the order (or
+    top-up) it paid, set once."""
+    SMS, MANUAL = 'SMS', 'MANUAL'
+    seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_records')
+    provider = models.CharField(max_length=8)
+    trx_id = models.CharField(max_length=20)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    sender_phone = models.CharField(max_length=11, blank=True)
+    received_at = models.DateTimeField()
+    time_inferred = models.BooleanField(default=False)            # the message had no readable time
+    raw_text = models.TextField(blank=True)
+    parser = models.CharField(max_length=40, blank=True)
+    parser_version = models.CharField(max_length=10, blank=True)
+    source = models.CharField(max_length=6, default=SMS)
+    settled_ref = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-received_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['seller', 'provider', 'trx_id'], name='one_record_per_seller_provider_trx'),
+            models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_record_amount_positive'),
+        ]
+        indexes = [models.Index(fields=['seller', 'trx_id'])]

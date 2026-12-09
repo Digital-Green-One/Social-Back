@@ -85,7 +85,7 @@ def mismatches():
         out.append({'problem': 'journal', 'journal': j.ref, 'total': str(j.total)})
     from .models import Order            # escrow: a live order's hold equals its amount, every other order's hold is empty
     holds = dict(Account.objects.filter(kind=Account.HOLD).values_list('code', 'balance'))
-    for o in Order.objects.all():
+    for o in Order.objects.filter(funding=Order.WALLET):          # direct orders move no money through Hubbly: nothing to hold
         want = o.amount if o.status in Order.LIVE else Decimal('0')
         got = holds.get(f'order:{o.ref}:hold:{o.currency}', Decimal('0'))
         if got != want:

@@ -88,7 +88,7 @@ def place(buyer, listing: Listing, request_id) -> Order:
         li = Listing.objects.select_for_update().get(pk=listing.pk)
         if li.status != Listing.AVAILABLE:
             raise serializers.ValidationError({'detail': 'This listing has been sold.'})
-        if Order.objects.filter(listing=li, status__in=Order.LIVE).exists():
+        if Order.objects.filter(listing=li, funding=Order.WALLET, practice=practice_mode(), status__in=Order.LIVE).exists():
             raise serializers.ValidationError({'detail': 'Someone else already has an order in progress for this item.'})
         order = Order.objects.create(listing=li, title=li.title, buyer=buyer, seller=seller, amount=amount, currency=li.currency, practice=practice_mode(),
                                      request_key=key, deadline_at=timezone.now() + timedelta(days=settings.FINTECH_SHIP_DAYS))
