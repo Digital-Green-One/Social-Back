@@ -52,7 +52,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 13. **Offers and "sold to" turn chat haggling into a record.** A buyer's offer, the seller's answer and the buyer the seller names when marking a listing sold are small tables and one nullable column; a named buyer can leave a "verified purchase" review, and the seller sees their own numbers in one constant-query endpoint ([ADR 0015](adr/0015-offers-sold-to-and-seller-stats.md)).
 14. **Email is optional and never in the request path's way.** One sender that does nothing without credentials and never raises; verification by signed link; unread-since digests sent by a scheduled command, not inside requests ([ADR 0016](adr/0016-optional-email.md)).
 15. **Shared links get cards from three public endpoints and server-rendered page heads.** Only public, personal, visible content, uniform 404 for the rest, throttled and switchable ([ADR 0017](adr/0017-link-previews.md)).
-16. **Money is somebody else's job.** Payments are a separate service (PayMatch) reached over signed REST both ways; Hubbly keeps only a payment's status and the evidence behind it, never a balance ([ADR 0018](adr/0018-payments-through-a-separate-service.md)).
+16. **Money is somebody else's job.** Hubbly orchestrates and records; providers hold the money. The buyer pays the seller's own bKash/Nagad number and the seller's payment SMS (parsed and matched inside `apps/fintech/direct`) is the proof; Hubbly keeps the evidence and a mirror ledger, never custody ([ADR 0020](adr/0020-fintech-layer-orchestration-not-custody.md), which supersedes [ADR 0018](adr/0018-payments-through-a-separate-service.md)).
 
 ## Frontend (`social-web`)
 

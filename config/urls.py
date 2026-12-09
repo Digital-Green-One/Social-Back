@@ -31,7 +31,6 @@ urlpatterns = [
     path('api/', include(comment_urlpatterns)),
     path('api/', include('apps.communities.urls')),
     path('api/marketplace/', include('apps.marketplace.urls')),
-    path('api/payments/', include('apps.payments.urls')),
     path('api/credits/', include('apps.credits.urls')),
     path('api/fintech/', include('apps.fintech.urls')),
     path('api/stories/', include('apps.stories.urls')),

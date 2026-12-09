@@ -53,8 +53,12 @@ the wish now is for a single, proper fintech module that works with whichever re
 ## Plan (one commit each)
 1. Ledger, providers, practice provider, deposits (this record). 2. Orders and payments with verified webhooks, refund records.
 3. Real bKash/Nagad direct verification as a provider (replacing the dependency on PayMatch). 4. A gateway provider (credits, boosts,
-refunds). 5. Disputes, staff tools, seller dashboards. 6. Browser tests. Existing `apps/payments`, `apps/credits` and PayMatch keep
-working until their replacements do; nothing is removed before then.
+refunds). 5. Disputes, staff tools, seller dashboards. 6. Browser tests. Step 3 is built: **direct payments** (`apps/fintech/direct`) replace PayMatch. The seller's own SMS is parsed and matched by the
+parser/matcher ported from PayMatch (same frozen evaluation; message times read as Asia/Dhaka), `PaymentRecord` is the evidence, a claim
+(TrxID + the number paid from) only ever points at a record, and one record pays one order once. Direct orders have real effects (sold,
+sold-to, verified purchase) and post nothing to the ledger; credit top-ups use the same engine through a registered source. `apps/payments`
+and the PayMatch client were removed. The wallet's practice orders and direct orders are kept apart by `funding`/`practice` (own unique
+constraints, and the books check covers wallet orders only). The parser templates are illustrative until real messages are collected.
 
 ## Consequences
 * Practice mode proves the experience, not real settlement; going live needs a real provider and a security review.

@@ -1,6 +1,8 @@
 # 0018. Payments live in a separate service; Hubbly never holds money
 
-**Status:** accepted
+**Status:** superseded by [ADR 0020](0020-fintech-layer-orchestration-not-custody.md). The idea (the seller's own SMS proves the payment, Hubbly
+never holds money) is unchanged and is now built inside Hubbly (`apps/fintech/direct`, the parser, matcher and frozen evaluation ported
+from PayMatch). The separate service, the signed client and `apps/payments` were removed; the text below is kept as the record of why.
 
 ## Context
 Buyers and sellers in Bangladesh mostly pay by bKash or Nagad, and a seller needs to know *who paid for what*. Holding customer money,

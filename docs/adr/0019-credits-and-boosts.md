@@ -14,19 +14,19 @@ confirm with a lawyer before launching, especially before raising any limit belo
   interest or bonuses that make it a savings product.
 * **Caps keep it a voucher.** A top-up is `CREDITS_TOPUP_MIN`..`CREDITS_TOPUP_MAX` (100..5000) and the balance cannot go above
   `CREDITS_MAX_BALANCE` (20000).
-* **Getting credit is the same verified flow as a sale.** The platform is itself a seller in PayMatch (external id `platform`) with
+* **Getting credit is the same verified flow as a sale.** The platform is itself a payee (its payment records belong to the system user) with
   its own bKash/Nagad number (`PLATFORM_BKASH_NUMBER`, `PLATFORM_NAGAD_NUMBER`). A top-up is an order in that shop (ref `hc_...`);
   the person pays, quotes the TrxID, and a staff member pastes the platform number's payment SMS (`/api/credits/admin/sms/`, the
   admin page) or confirms by hand (labelled as staff-confirmed). Only a paid order posts credit. No fake gateway: when real merchant
   credentials exist, a gateway adapter replaces the pasting and nothing else changes.
-* **The balance lives in Hubbly, not PayMatch** (this replaces the earlier plan of a PayMatch liability account). Spending credit and
+* **The balance lives in Hubbly, not in a payment service** (this replaces the earlier plan of a PayMatch liability account). Spending credit and
   creating the boost must be one database transaction; with the balance elsewhere every boost needs a cross-service call and a
-  recovery story for "debited there, failed here". PayMatch keeps what it is good at: proof that the cash arrived.
+  recovery story for "debited there, failed here". The direct-payment engine does what it is good at: proof that the cash arrived.
 * **An append-only ledger.** `CreditEntry` rows (signed amount, kind `topup|spend|reversal|adjust`, a unique `ref`, `balance_after`) are
   the truth; `CreditAccount.balance` is a cached total written in the same transaction under a row lock (`select_for_update`).
   Unique `ref` makes everything idempotent: a webhook delivered twice, a claim answer racing the webhook, or a double click can post
   once. `manage.py check_credits` (and the staff summary) prove balance == sum of entries.
-* **Reversals.** If PayMatch reports a top-up payment reversed after it was credited, the credit is taken back even if some was spent:
+* **Reversals.** If a top-up payment is reversed after it was credited (a staff action: an SMS cannot say so), the credit is taken back even if some was spent:
   the balance may go negative, which only blocks spending (a floor applies to spending alone). Staff see the negative accounts in the
   summary; a reversed top-up is final (the person starts a new one).
 * **Boost.** `Boost` rows: credit spent to feature an available listing for 1, 3 or 7 days (`BOOST_PRICES`, default 50/120/250).
@@ -38,7 +38,7 @@ confirm with a lawyer before launching, especially before raising any limit belo
 * **Sponsored strip, never the main list.** `GET /api/credits/sponsored/` returns up to `SPONSORED_COUNT` (4) running boosts, at random,
   through `listing_posts()` (blocks and moderation still apply) in a constant number of queries. The cursor-paginated marketplace order
   is untouched. The page always labels the strip "Sponsored".
-* **Optional like email and payments.** `CREDITS_ENABLED` needs `PAYMENTS_ENABLED` and a platform number (or the explicit switch).
+* **Optional like email and payments.** `CREDITS_ENABLED` needs `FINTECH_ENABLED`, `FINTECH_DIRECT_ENABLED` and a platform number (or the explicit switch).
   Off, every credits endpoint says so and the web app shows nothing.
 * **Automatic notices come from a system account** (`hubbly.system`, cannot log in, its name cannot be registered): "Hubbly added credit
   to your account".
