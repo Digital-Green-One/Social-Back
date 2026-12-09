@@ -239,6 +239,8 @@ class ProfileView(APIView):
         data['followers_count'], data['following_count'] = counts['followers'], counts['following']
         data['seller'] = listing_posts(me).filter(author=user).aggregate(
             listings_available=Count('pk', filter=Q(listing__status='available')), listings_sold=Count('pk', filter=Q(listing__status='sold')))
+        from apps.fintech.direct.dashboard import verified_sales
+        data['seller']['verified_sales'] = verified_sales(user)
         if user.pk == me.pk:
             data.update(friendship_status='self', mutual_friends_count=0, friend_request_id=None, is_following=False)
         else:

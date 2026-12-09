@@ -26,6 +26,7 @@ class Notification(models.Model):
         'payment_confirmed': 'confirmed your payment',
         'payment_reversed': 'had a payment reversed on your listing',
         'payment_refunded': 'says they refunded your payment',
+        'payment_expired': 'closed your unpaid order because it was not paid in time',
         'fin_funded': 'placed a PRACTICE order on your listing (play money: do not hand over goods)',
         'fin_shipped': 'marked your practice order as shipped',
         'fin_released': 'released the practice payment on an order',

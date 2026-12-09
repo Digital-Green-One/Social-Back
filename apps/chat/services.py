@@ -73,6 +73,19 @@ def _announce(conversation, actor, text):
     push(live_recipients(conversation.pk, actor), {'type': 'message', 'conversation_id': conversation.pk, 'message': data})
 
 
+def direct_notice(a, b, actor, text) -> bool:
+    """A system line in the existing 1:1 chat between two people (e.g. a payment event on a listing they discussed). Does nothing if they never
+    chatted (a payment must not open a conversation) or have a block with each other. Returns whether it was written."""
+    from apps.friends.services import is_blocked_between
+    if a.pk == b.pk or is_blocked_between(a, b):
+        return False
+    conv = Conversation.objects.filter(pair_key='-'.join(map(str, sorted([a.pk, b.pk])))).first()
+    if conv is None:
+        return False
+    _announce(conv, actor, text)
+    return True
+
+
 def _changed(conversation_id, user_ids, change='updated'):
     """Tell open screens that the chat's name or members changed (they re-fetch it)."""
     push(user_ids, {'type': 'conversation', 'conversation_id': conversation_id, 'change': change})

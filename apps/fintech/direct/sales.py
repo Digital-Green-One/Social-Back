@@ -7,6 +7,7 @@ that buyer, which is what makes their review a verified purchase. Hubbly holds n
 A seller can also confirm by hand ("I got it"): that settles the order too, but it is recorded as the seller's word, not a payment record.
 Unlike the wallet's practice money, this has real-world effects (sold, sold-to, verified purchase)."""
 import re
+from datetime import timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -15,6 +16,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
+from apps.chat import services as chat
 from apps.friends.services import is_blocked_between
 from apps.marketplace import offers as offer_rules
 from apps.marketplace.models import Listing, Offer
@@ -223,7 +225,28 @@ def refund(order: Order, seller) -> Order:
             notify(o.buyer, o.seller, 'payment_refunded', post=listing.post)
         else:
             notify(o.buyer, o.seller, 'payment_refunded')
+        chat.direct_notice(o.buyer, o.seller, o.seller, f'The seller says they refunded the payment of {o.currency} {o.amount:,.2f} for “{o.title}”.')
     return o
+
+
+def expire_unclaimed(days: int | None = None) -> int:
+    """Close direct orders where the buyer never said they paid (no TrxID) and that are older than `days`, so a listing is not held up by someone
+    who wandered off. An order WITH a claim is never closed here: that buyer may have paid, and the seller decides. Returns how many were closed."""
+    days = settings.FINTECH_DIRECT_EXPIRE_DAYS if days is None else days
+    if days <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(days=days)
+    closed = 0
+    for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', created_at__lt=cutoff).values_list('pk', flat=True)):
+        with transaction.atomic():
+            o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
+            if o.status != Order.AWAITING or o.claimed_trx_id:          # it changed since we looked
+                continue
+            o.status = Order.CANCELLED
+            o.save(update_fields=['status', 'updated_at'])
+            notify(o.buyer, o.seller, 'payment_expired', post=o.listing.post if o.listing_id else None)
+            closed += 1
+    return closed
 
 
 def states(seller, orders) -> dict[int, str]:
@@ -249,6 +272,8 @@ def _complete(o: Order, evidence: str) -> None:
     # (a listing already sold to someone else keeps its buyer; the seller is still told that money arrived, and must refund it)
     notify(seller, buyer, 'payment_received', post=listing.post)
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
+    chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed'
+                                              f'{" (verified against the seller’s payment message)" if o.evidence == EVIDENCE_RECORD else " (confirmed by the seller)"}.')
     Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
 
 

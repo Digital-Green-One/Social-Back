@@ -1,10 +1,12 @@
 from django.core.management.base import BaseCommand
 
 from apps.fintech import orders
+from apps.fintech.direct import sales
 
 
 class Command(BaseCommand):
-    help = "Act on missed order deadlines: refund buyers when the seller never shipped, pay sellers when the buyer never answered. Safe to run any time."
+    help = ("Act on missed order deadlines: refund buyers when the seller never shipped, pay sellers when the buyer never answered (practice wallet), "
+            "and close direct orders nobody claimed to pay (FINTECH_DIRECT_EXPIRE_DAYS). Safe to run any time.")
 
     def handle(self, *a, **o):
-        self.stdout.write(f'{orders.apply_due()} order(s) settled.')
+        self.stdout.write(f'{orders.apply_due()} order(s) settled, {sales.expire_unclaimed()} unpaid direct order(s) closed.')

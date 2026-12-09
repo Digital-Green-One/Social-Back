@@ -168,7 +168,9 @@ class SellerIdentityTests(FollowTestCase):
         return r.data
 
     def seller(self, viewer, target):
-        return self.client_for(viewer).get(f'/api/users/{target.username}/').data['seller']
+        d = dict(self.client_for(viewer).get(f'/api/users/{target.username}/').data['seller'])
+        d.pop('verified_sales', None)          # the payments trust signal has its own tests (test_fintech_social)
+        return d
 
     def test_a_profile_counts_what_is_for_sale_and_what_has_sold(self):
         self.assertEqual(self.seller(self.amy, self.bob), {'listings_available': 0, 'listings_sold': 0})
