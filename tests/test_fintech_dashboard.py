@@ -38,6 +38,22 @@ class SellerSummaryTests(Base):
         self.assertEqual((d['has_number'], d['totals'], d['waiting'], d['sales'], d['unmatched']['count']), (False, [], [], [], 0))
         self.assertEqual(self.ca.get(URL).data['has_number'], True)
 
+    def test_the_setup_steps_tick_off_as_the_seller_does_them(self):
+        fresh = self.client_for(self.make_user('dan'))
+        self.assertEqual(fresh.get(URL).data['setup'], {'number': False, 'listing': False, 'phone': False})
+        fresh.put('/api/fintech/direct/seller/', {'bkash_number': '01822222222'}, format='json')
+        self.assertEqual(fresh.get(URL).data['setup'], {'number': True, 'listing': False, 'phone': False})
+        fresh.post('/api/marketplace/listings/', {'title': 'Lamp', 'price': '100', 'currency': 'BDT', 'category': 'Electronics',
+                                                  'condition': 'good', 'media': [png()]}, format='multipart')
+        fresh.post('/api/fintech/direct/seller/sms-key/')
+        self.assertEqual(fresh.get(URL).data['setup'], {'number': True, 'listing': True, 'phone': True})
+        self.assertEqual(self.cb.get(URL).data['setup'], {'number': False, 'listing': False, 'phone': False})      # someone else's steps are not yours
+
+    def test_a_bad_number_is_refused_with_a_readable_message(self):
+        r = self.cb.put('/api/fintech/direct/seller/', {'bkash_number': '12345'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(self.cb.get(URL).data['has_number'])
+
     def test_what_is_waiting_comes_first_when_the_buyer_has_claimed(self):
         p1, p2 = self.sell('Phone'), self.sell('Bike', '3000')
         self.buy(p1, self.cb)                                    # said nothing yet

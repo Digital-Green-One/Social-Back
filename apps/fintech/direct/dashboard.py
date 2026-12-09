@@ -6,7 +6,8 @@ from decimal import Decimal
 from django.db.models import Count, Sum
 from django.utils import timezone
 
-from apps.fintech.models import Order, PaymentRecord
+from apps.fintech.models import Order, PaymentRecord, SmsKey
+from apps.marketplace.models import Listing
 
 from . import sales
 
@@ -54,7 +55,10 @@ def unmatched(seller) -> dict:
 
 def summary(seller) -> dict:
     nums = sales.seller_numbers(seller)
-    return {'enabled': sales.enabled(), 'numbers': nums, 'has_number': bool(nums['bkash'] or nums['nagad']),
+    has_number = bool(nums['bkash'] or nums['nagad'])
+    return {'enabled': sales.enabled(), 'numbers': nums, 'has_number': has_number,
+            # The first-time setup, in the order a seller does it. `phone` (automatic capture) is optional: pasting messages works without it.
+            'setup': {'number': has_number, 'listing': Listing.objects.filter(post__author=seller).exists(), 'phone': SmsKey.objects.filter(user=seller).exists()},
             'totals': totals(seller), 'unmatched': unmatched(seller)}
 
 
