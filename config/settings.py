@@ -233,8 +233,15 @@ DEFAULT_CURRENCY = os.environ.get('DEFAULT_CURRENCY', 'USD')    # what a new lis
 # paying the PLATFORM's own bKash/Nagad number, verified by the same direct-payment engine as a sale. Needs the fintech layer to be on.
 PLATFORM_BKASH_NUMBER = os.environ.get('PLATFORM_BKASH_NUMBER', '')
 PLATFORM_NAGAD_NUMBER = os.environ.get('PLATFORM_NAGAD_NUMBER', '')
+# A payment gateway (ADR 0021) is the second way to top up: the person pays the gateway, which pays Hubbly's merchant account. Credit is Hubbly's own
+# service, so that money is Hubbly's sale, never a customer balance. Off until the store credentials are set.
+SSLCOMMERZ_STORE_ID = os.environ.get('SSLCOMMERZ_STORE_ID', '')
+SSLCOMMERZ_STORE_PASSWD = os.environ.get('SSLCOMMERZ_STORE_PASSWD', '')
+SSLCOMMERZ_SANDBOX = os.environ.get('SSLCOMMERZ_SANDBOX', 'true').lower() in ('1', 'true', 'yes', 'on')     # false = the live (securepay) host
+API_PUBLIC_URL = os.environ.get('API_PUBLIC_URL', 'http://localhost:8000').rstrip('/')      # where a gateway can reach this API (return + IPN urls)
 CREDITS_ENABLED = (os.environ['CREDITS_ENABLED'].lower() in ('1', 'true', 'yes', 'on') if 'CREDITS_ENABLED' in os.environ
-                   else bool(os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 'true', 'yes', 'on') and (PLATFORM_BKASH_NUMBER or PLATFORM_NAGAD_NUMBER)))
+                   else bool(os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 'true', 'yes', 'on')
+                             and (PLATFORM_BKASH_NUMBER or PLATFORM_NAGAD_NUMBER or (SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWD))))
 if TESTING:
     CREDITS_ENABLED = False
 CREDITS_TOPUP_MIN = int(os.environ.get('CREDITS_TOPUP_MIN', '100'))

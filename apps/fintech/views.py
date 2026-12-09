@@ -191,6 +191,8 @@ def webhook(request, provider):
         return JsonResponse({'detail': 'POST only.'}, status=405)
     try:
         prov = providers.get(provider)
+        if not (prov.practice_only or prov.custody):
+            return JsonResponse({'detail': 'Unknown provider.'}, status=404)        # a gateway's events belong to credits, not to a wallet
         event_id, provider_ref = prov.parse_webhook(request.body, request.headers)
     except ProviderError:
         return JsonResponse({'detail': 'Bad signature.'}, status=401)

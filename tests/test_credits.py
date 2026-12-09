@@ -98,8 +98,9 @@ class SwitchTests(Base):
         with override_settings(**ON):
             self.assertEqual(self.ca.get('/api/marketplace/options/').data['credits_enabled'], True)
 
-    @override_settings(FINTECH_DIRECT_ENABLED=False, CREDITS_ENABLED=True)
-    def test_credits_need_the_direct_payment_engine_too(self):
+    @override_settings(FINTECH_DIRECT_ENABLED=False, CREDITS_ENABLED=True, FINTECH_MODE='live')
+    def test_credits_need_a_way_to_pay(self):
+        # no direct engine and (in live mode, with no gateway credentials) no practice gateway either: nothing to pay through
         self.assertEqual(self.ca.get('/api/credits/').data['enabled'], False)
 
     def test_staff_endpoints_refuse_everyone_else(self):

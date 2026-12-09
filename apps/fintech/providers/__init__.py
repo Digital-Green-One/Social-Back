@@ -5,8 +5,9 @@ from rest_framework.exceptions import ValidationError
 
 from .base import Provider, ProviderError, StartResult, VerifyResult      # noqa: F401
 from .fake import FakeProvider
+from .sslcommerz import SslCommerz
 
-REGISTRY = {'fake': FakeProvider}
+REGISTRY = {'fake': FakeProvider, 'sslcommerz': SslCommerz}
 
 
 def live() -> bool:
@@ -19,11 +20,19 @@ def get(name: str) -> Provider:
         raise ValidationError({'provider': ['Unknown payment provider.']})
     if cls.practice_only and live():
         raise ValidationError({'provider': ['The practice provider is not available when real money is on.']})
+    if not cls.configured():
+        raise ValidationError({'provider': ['This payment provider is not set up on this server.']})
     return cls()
 
 
 def available() -> list:
-    return [n for n, c in REGISTRY.items() if not (c.practice_only and live())]
+    return [n for n, c in REGISTRY.items() if not (c.practice_only and live()) and c.configured()]
+
+
+def checkout() -> list:
+    """Providers a person can pay through to buy Hubbly's own services (credits). The practice provider only in practice mode; a real gateway
+    only when its credentials are set. Gateways pay Hubbly's merchant account, which is fine for a sale of Hubbly's own service."""
+    return available()
 
 
 def custody_available() -> bool:

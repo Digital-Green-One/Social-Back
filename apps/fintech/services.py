@@ -37,6 +37,9 @@ def start_topup(user, amount, provider_name: str = 'fake') -> Intent:
     if ledger.balance(user) + amount > cap:
         raise serializers.ValidationError({'amount': [f'Your balance cannot go above {cap}.']})
     provider = providers.get(provider_name)
+    if not providers.live() and not provider.practice_only:
+        # Practice money must never be funded by a real payment (a gateway sandbox is a real session): only the practice provider fills a practice wallet.
+        raise serializers.ValidationError({'provider': ['Only the practice provider can fund a practice wallet.']})
     if providers.live() and not provider.custody:
         # A gateway pays Hubbly's own merchant account. Crediting a user wallet from it would be Hubbly holding customer money, whatever the
         # ledger calls it. Real-money wallets exist only behind a provider that holds each person's funds under its own licence.

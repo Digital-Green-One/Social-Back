@@ -11,7 +11,8 @@ class TopUpSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = TopUp
-        fields = ['id', 'user', 'amount', 'status', 'trx_id', 'claim_state', 'evidence', 'instructions', 'created_at', 'paid_at']
+        fields = ['id', 'user', 'amount', 'status', 'method', 'provider', 'redirect_url', 'flag', 'trx_id', 'claim_state', 'evidence', 'instructions',
+                  'created_at', 'paid_at']
         read_only_fields = fields
 
 
@@ -33,6 +34,8 @@ class BoostSerializer(serializers.ModelSerializer):
 
 class AmountInput(serializers.Serializer):
     amount = serializers.IntegerField()
+    method = serializers.ChoiceField(['direct', 'gateway'], default='direct')
+    provider = serializers.CharField(max_length=20, required=False, default='')
 
 
 class ClaimInput(serializers.Serializer):
@@ -58,3 +61,7 @@ class AdjustInput(serializers.Serializer):
         if v == 0 or abs(v) > 100000:
             raise serializers.ValidationError('Enter a non-zero amount of at most 100000.')
         return v
+
+
+class PracticeInput(serializers.Serializer):
+    outcome = serializers.ChoiceField(['success', 'fail'])

@@ -2,6 +2,10 @@ import logging
 import random
 import uuid
 
+from django.http import HttpResponseRedirect, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.db.models import Q
+
 from django.conf import settings
 from django.db.models import Count, Sum
 from django.shortcuts import get_object_or_404
@@ -18,6 +22,9 @@ from apps.posts.models import Post
 from apps.posts.selectors import annotate_posts
 from apps.posts.serializers import PostSerializer
 
+from apps.fintech import providers
+from apps.fintech.providers import ProviderError
+
 from . import ledger, services
 from . import serializers as s
 from .models import CreditAccount, CreditEntry, TopUp
@@ -26,7 +33,8 @@ log = logging.getLogger('apps.credits')
 
 
 def _config():
-    return {'topup': {'min': settings.CREDITS_TOPUP_MIN, 'max': settings.CREDITS_TOPUP_MAX, 'max_balance': settings.CREDITS_MAX_BALANCE},
+    return {'sms': services.sms_route(), 'gateways': services.gateways(), 'practice': not providers.live(),
+            'topup': {'min': settings.CREDITS_TOPUP_MIN, 'max': settings.CREDITS_TOPUP_MAX, 'max_balance': settings.CREDITS_MAX_BALANCE},
             'boost_prices': [{'days': d, 'credits': c} for d, c in sorted(services.prices().items())]}
 
 
@@ -53,7 +61,12 @@ class TopUpCreateView(APIView):
     def post(self, request):
         ser = s.AmountInput(data=request.data)
         ser.is_valid(raise_exception=True)
-        return Response(s.TopUpSerializer(services.start_topup(request.user, ser.validated_data['amount'])).data, status=201)
+        d = ser.validated_data
+        if d['method'] == 'gateway':
+            t = services.start_gateway_topup(request.user, d['amount'], d['provider'])
+        else:
+            t = services.start_topup(request.user, d['amount'])
+        return Response(s.TopUpSerializer(t).data, status=201)
 
 
 def _mine(request, pk):
@@ -66,6 +79,24 @@ def _mine(request, pk):
 class TopUpDetailView(APIView):
     def get(self, request, pk):
         return Response(s.TopUpSerializer(services.refresh(_mine(request, pk))).data)
+
+
+class TopUpCancelView(APIView):
+    def post(self, request, pk):
+        return Response(s.TopUpSerializer(services.cancel(_mine(request, pk), request.user)).data)
+
+
+class PracticePayView(APIView):
+    """Practice mode only: play the person paying (or failing to pay) at the practice gateway."""
+
+    def post(self, request, pk):
+        t = _mine(request, pk)
+        ser = s.PracticeInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        if providers.live() or t.method != TopUp.VIA_GATEWAY or t.status != TopUp.PENDING or not providers.REGISTRY[t.provider].practice_only:
+            raise NotFound()
+        providers.get(t.provider).simulate(t, ser.validated_data['outcome'])
+        return Response(s.TopUpSerializer(services.refresh(t)).data)
 
 
 class TopUpClaimView(APIView):
@@ -149,6 +180,12 @@ class StaffTopUpConfirmView(StaffView):
         return Response(s.TopUpSerializer(services.staff_confirm(t, request.user)).data)
 
 
+class StaffTopUpRefundView(StaffView):
+    def post(self, request, pk):
+        t = get_object_or_404(TopUp.objects.select_related('user'), pk=pk)
+        return Response(s.TopUpSerializer(services.refund_topup(t, request.user)).data)
+
+
 class StaffSmsView(StaffView):
     def post(self, request):
         ser = s.SmsInput(data=request.data)
@@ -166,3 +203,45 @@ class StaffAdjustView(StaffView):
         user = get_object_or_404(User, pk=d['user_id'], is_active=True)
         entry, _ = ledger.post(user, d['amount'], CreditEntry.ADJUST, f'adjust:{uuid.uuid4().hex}', by=request.user, note=d['note'], floor=False)
         return Response(s.EntrySerializer(entry).data, status=201)
+
+
+# ---- the gateway's own calls (no sign-in: they come from the gateway and the person's browser coming back) --------------------------
+def _find(key: str):
+    return TopUp.objects.filter(method=TopUp.VIA_GATEWAY).filter(Q(ref=key) | Q(provider_ref=key)).first()
+
+
+@csrf_exempt
+def gateway_return(request, ref, outcome):
+    """The person's browser coming back from the gateway's page (it POSTs here from another site, so no cookie or token is involved). Nothing
+    in the request is believed: we ask the gateway what happened, then send the person on to their Credits page."""
+    t = _find(ref)
+    if t is not None:
+        try:
+            services.settle_gateway(t)
+        except Exception:
+            log.info('gateway return check failed for top-up %s', t.pk, exc_info=True)       # the Credits page asks again
+    return HttpResponseRedirect(f'{settings.FRONTEND_URL}/credits?topup={ref}', status=303)
+
+
+@csrf_exempt
+def gateway_ipn(request, provider):
+    """The gateway's server-to-server notice. It only names a payment; whether it happened is decided by asking the gateway."""
+    if request.method != 'POST':
+        return JsonResponse({'detail': 'POST only.'}, status=405)
+    try:
+        prov = providers.get(provider)
+        if prov.practice_only:
+            return JsonResponse({'detail': 'Unknown provider.'}, status=404)
+        _, key = prov.parse_webhook(request.body, request.headers)
+    except ProviderError:
+        return JsonResponse({'detail': 'Bad event.'}, status=400)
+    except Exception:
+        return JsonResponse({'detail': 'Unknown provider.'}, status=404)
+    t = _find(key)
+    if t is None:
+        return JsonResponse({'result': 'unknown'})
+    try:
+        services.settle_gateway(t)
+    except Exception:
+        return JsonResponse({'detail': 'Try again.'}, status=503)        # not acknowledged: the gateway sends it again
+    return JsonResponse({'result': 'ok'})
