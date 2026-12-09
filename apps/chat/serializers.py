@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 
 from apps.accounts.serializers import MiniUserSerializer
@@ -22,7 +23,10 @@ class MessageSerializer(serializers.ModelSerializer):
             return None
         media = next(iter(post.media.all()), None)
         return {'id': post.pk, 'title': listing.title, 'price': str(listing.price), 'currency': listing.currency,
-                'status': listing.status, 'thumbnail': media.file.url if media else None}
+                'status': listing.status, 'thumbnail': media.file.url if media else None, 'seller_id': post.author_id,
+                # Could a buyer pay this listing directly (the page still checks the seller is ready)? Same for everyone; the client hides it from the seller.
+                'pay': bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED and listing.status == 'available'
+                            and listing.currency == settings.FINTECH_CURRENCY)}
 
 
 class MessageInputSerializer(serializers.Serializer):

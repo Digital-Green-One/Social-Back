@@ -161,6 +161,25 @@ class Order(models.Model):
         ]
 
 
+class OrderReport(models.Model):
+    """One party says something is wrong with a direct order. Hubbly holds no money and cannot make anyone pay or refund, so this is a record staff
+    can act on: they see the order and its evidence, contact the people, and write down what they found. One open report per person per order."""
+    REASONS = ['item_not_received', 'item_not_as_described', 'refund_not_received', 'payment_not_received', 'other']
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='reports')
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    reason = models.CharField(max_length=24, choices=[(r, r) for r in REASONS])
+    details = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved = models.BooleanField(default=False)
+    resolution_note = models.CharField(max_length=500, blank=True)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.UniqueConstraint(fields=['order', 'reporter'], condition=Q(resolved=False), name='one_open_report_per_order_reporter')]
+
+
 class SmsKey(models.Model):
     """A seller's key for the SMS hook: their phone forwards each payment SMS to Hubbly with it. Only the sha256 of the key is stored (it is
     random and long, so a plain hash is enough); the key itself is shown once. One key per seller: making a new one replaces the old."""

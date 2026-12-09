@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.accounts.serializers import MiniUserSerializer
-from apps.fintech.models import Order
+from apps.fintech.models import Order, OrderReport
 
 from . import sales
 
@@ -38,7 +38,8 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         uid = self.context['request'].user.pk
         waiting = o.status == Order.AWAITING
         return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
-                'refund': o.status == Order.PAID and uid == o.seller_id}
+                'refund': o.status == Order.PAID and uid == o.seller_id,
+                'report': o.status in (Order.PAID, Order.REFUNDED) or (o.status == Order.AWAITING and bool(o.claimed_trx_id))}
 
 
 class SellerNumbersInput(serializers.Serializer):
@@ -53,3 +54,36 @@ class ClaimInput(serializers.Serializer):
 
 class SmsInput(serializers.Serializer):
     text = serializers.CharField(max_length=20000)
+
+
+class ReportInput(serializers.Serializer):
+    reason = serializers.ChoiceField(OrderReport.REASONS)
+    details = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+
+class ResolveReportInput(serializers.Serializer):
+    note = serializers.CharField(max_length=500)
+
+
+class OrderReportSerializer(serializers.ModelSerializer):
+    """For the person who reported it and for staff. Staff also get the order's evidence and how many reports the other person has had."""
+    reporter = MiniUserSerializer(read_only=True)
+    resolved_by = MiniUserSerializer(read_only=True)
+    order = serializers.SerializerMethodField()
+    against = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OrderReport
+        fields = ['id', 'reason', 'details', 'created_at', 'resolved', 'resolution_note', 'resolved_by', 'resolved_at', 'reporter', 'order', 'against']
+        read_only_fields = fields
+
+    def get_order(self, r):
+        o = r.order
+        return {'id': o.pk, 'listing_id': o.listing.post_id if o.listing_id else None, 'title': o.title, 'amount': str(o.amount), 'currency': o.currency,
+                'status': o.status, 'evidence': o.evidence, 'trx_id': o.claimed_trx_id, 'created_at': o.created_at, 'paid_at': o.paid_at,
+                'refunded_at': o.refunded_at, 'buyer': MiniUserSerializer(o.buyer).data, 'seller': MiniUserSerializer(o.seller).data}
+
+    def get_against(self, r):
+        o = r.order
+        user = o.seller if r.reporter_id == o.buyer_id else o.buyer
+        return {'user': MiniUserSerializer(user).data, 'reports': (self.context.get('against') or {}).get(user.pk)}

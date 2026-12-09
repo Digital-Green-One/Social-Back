@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -12,8 +12,8 @@ from apps.marketplace.views import listing_posts
 from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
-from . import claims, dashboard, engine, keys, sales
-from .serializers import ClaimInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+from . import claims, dashboard, engine, keys, reports, sales
+from .serializers import ClaimInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
 def _ser(request, orders, many=False):
@@ -119,6 +119,40 @@ class RefundView(APIView):
     def post(self, request, pk):
         o = sales.refund(_order_for(request, pk), request.user)
         return Response(_ser(request, o))
+
+
+class ReportView(APIView):
+    """Either person on a direct order says something is wrong. Staff read it; nothing about the order changes (Hubbly holds no money)."""
+
+    def post(self, request, pk):
+        ser = ReportInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        r = reports.open_report(_order_for(request, pk), request.user, ser.validated_data['reason'], ser.validated_data['details'])
+        return Response(OrderReportSerializer(r).data, status=201)
+
+
+class StaffReportsView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def get(self, request):
+        from apps.fintech.models import OrderReport
+        qs = OrderReport.objects.select_related('order__buyer', 'order__seller', 'order__listing', 'reporter', 'resolved_by')
+        qs = qs.filter(resolved=request.query_params.get('status') == 'resolved').order_by('-id')[:100]
+        items = list(qs)
+        parties = {o.pk for r in items for o in (r.order.buyer, r.order.seller)}
+        return Response({'results': OrderReportSerializer(items, many=True, context={'against': reports.against_counts(parties)}).data})
+
+
+class StaffReportResolveView(APIView):
+    permission_classes = [IsAdminUser]
+
+    def post(self, request, pk):
+        from django.shortcuts import get_object_or_404 as g
+        from apps.fintech.models import OrderReport
+        ser = ResolveReportInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        r = reports.resolve(g(OrderReport, pk=pk), request.user, ser.validated_data['note'])
+        return Response(OrderReportSerializer(r).data)
 
 
 class PurchasesView(APIView):
