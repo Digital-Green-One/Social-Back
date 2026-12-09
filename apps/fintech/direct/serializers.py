@@ -19,7 +19,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ['id', 'ref', 'listing_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to',
-                  'created_at', 'paid_at', 'you', 'actions']
+                  'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
     def get_listing_id(self, o):
@@ -37,7 +37,8 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     def get_actions(self, o):
         uid = self.context['request'].user.pk
         waiting = o.status == Order.AWAITING
-        return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id}
+        return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
+                'refund': o.status == Order.PAID and uid == o.seller_id}
 
 
 class SellerNumbersInput(serializers.Serializer):

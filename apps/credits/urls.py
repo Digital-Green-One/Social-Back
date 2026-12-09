@@ -17,6 +17,7 @@ urlpatterns = [
     path('admin/topups/', v.StaffTopUpsView.as_view()),
     path('admin/topups/<int:pk>/confirm/', v.StaffTopUpConfirmView.as_view()),
     path('admin/topups/<int:pk>/refund/', v.StaffTopUpRefundView.as_view()),
+    path('admin/topups/<int:pk>/reverse/', v.StaffTopUpReverseView.as_view()),
     path('admin/sms/', v.StaffSmsView.as_view()),
     path('admin/adjust/', v.StaffAdjustView.as_view()),
 ]

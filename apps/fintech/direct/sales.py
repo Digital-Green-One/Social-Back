@@ -179,6 +179,34 @@ def cancel(order: Order, buyer) -> Order:
     return o
 
 
+def refund(order: Order, seller) -> Order:
+    """The seller says they paid the buyer back. Hubbly holds no money, so the refund itself happens outside (the seller sends it from their own
+    bKash/Nagad); this only records it, as the seller's word, so the deal is undone everywhere: the listing is for sale again, and the buyer is no
+    longer its "verified purchase". Idempotent."""
+    require_enabled()
+    with transaction.atomic():
+        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        if o.seller_id != seller.pk:
+            raise PermissionDenied('Only the seller can record a refund.')
+        if o.funding != Order.DIRECT:
+            raise serializers.ValidationError({'detail': 'Only a direct payment can be refunded here.'})
+        if o.status == Order.REFUNDED:
+            return o
+        if o.status != Order.PAID:
+            raise serializers.ValidationError({'detail': f'This order is {o.status}: there is nothing to refund.'})
+        o.status, o.refunded_at = Order.REFUNDED, timezone.now()
+        o.save(update_fields=['status', 'refunded_at', 'updated_at'])
+        if o.listing_id is not None:
+            listing = Listing.objects.select_for_update().get(pk=o.listing_id)
+            if listing.sold_to_id == o.buyer_id:             # a listing sold to someone else stays theirs
+                listing.status, listing.sold_to = Listing.AVAILABLE, None
+                listing.save(update_fields=['status', 'sold_to'])
+            notify(o.buyer, o.seller, 'payment_refunded', post=listing.post)
+        else:
+            notify(o.buyer, o.seller, 'payment_refunded')
+    return o
+
+
 def states(seller, orders) -> dict[int, str]:
     return claims.claim_states(seller.pk, orders)
 

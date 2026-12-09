@@ -186,6 +186,12 @@ class StaffTopUpRefundView(StaffView):
         return Response(s.TopUpSerializer(services.refund_topup(t, request.user)).data)
 
 
+class StaffTopUpReverseView(StaffView):
+    def post(self, request, pk):
+        t = get_object_or_404(TopUp.objects.select_related('user'), pk=pk)
+        return Response(s.TopUpSerializer(services.reverse_topup(t, request.user)).data)
+
+
 class StaffSmsView(StaffView):
     def post(self, request):
         ser = s.SmsInput(data=request.data)

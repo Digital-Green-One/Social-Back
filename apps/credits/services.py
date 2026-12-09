@@ -338,6 +338,18 @@ def mark_paid(topup: TopUp, evidence: str = '') -> bool:
     return True
 
 
+def reverse_topup(topup: TopUp, staff) -> TopUp:
+    """Staff record that the money for a paid top-up was taken back (a chargeback, a reversed bKash/Nagad payment). The credit is taken back
+    even if some is spent: the balance may go negative, which only blocks further spending. A gateway top-up that staff refunded on purpose
+    goes through `refund_topup` instead."""
+    require_enabled()
+    t = TopUp.objects.get(pk=topup.pk)
+    if t.status != TopUp.PAID:
+        raise serializers.ValidationError({'detail': f'Only a paid top-up can be reversed; this one is {t.status}.'})
+    mark_reversed(t)
+    return refresh(t)
+
+
 def mark_reversed(topup: TopUp) -> bool:
     """The payment was reversed after we credited it. Take the credit back even if some is spent: the balance may go negative, which
     only blocks further spending until it is topped up (or staff adjust it)."""

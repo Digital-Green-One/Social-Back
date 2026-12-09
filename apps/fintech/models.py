@@ -116,7 +116,7 @@ class Order(models.Model):
     A *practice* order (play money) never touches the real listing: no sold status, no sold-to, no verified purchase."""
     FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED = 'funded', 'shipped', 'released', 'refunded', 'disputed'
     # A DIRECT order (real money, the buyer pays the seller's own bKash/Nagad number, proved by the seller's SMS) has no escrow and posts nothing
-    # to the ledger: awaiting -> paid | cancelled.
+    # to the ledger: awaiting -> paid | cancelled, and paid -> refunded when the seller records paying the buyer back (outside Hubbly).
     AWAITING, PAID, CANCELLED = 'awaiting', 'paid', 'cancelled'
     STATUSES = [FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED, AWAITING, PAID, CANCELLED]
     LIVE = [FUNDED, SHIPPED, DISPUTED]          # wallet orders: the money is still set aside
@@ -143,6 +143,7 @@ class Order(models.Model):
     claim_changes = models.PositiveSmallIntegerField(default=0)
     evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | SELLER_CONFIRMED
     paid_at = models.DateTimeField(null=True, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the seller said they paid the buyer back
     dispute_reason = models.CharField(max_length=500, blank=True)
     resolution_note = models.CharField(max_length=500, blank=True)
     resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')

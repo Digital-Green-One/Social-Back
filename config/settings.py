@@ -111,7 +111,10 @@ if os.environ.get('DB_ENGINE', 'sqlite') == 'postgres':
         'PORT': os.environ.get('DB_PORT', '5432'),
     }}
 else:
-    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ.get('SQLITE_PATH', BASE_DIR / 'db.sqlite3')}}
+    # IMMEDIATE: a transaction takes SQLite's write lock when it starts and waits its turn (up to `timeout`), instead of failing with "database
+    # is locked" when another request writes between its first read and its first write (a refund while another tab polls). Dev/small installs only.
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ.get('SQLITE_PATH', BASE_DIR / 'db.sqlite3'),
+                             'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 20}}}
 
 AUTH_USER_MODEL = 'accounts.User'
 AUTH_PASSWORD_VALIDATORS = [

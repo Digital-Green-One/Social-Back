@@ -111,6 +111,20 @@ class ConfirmView(APIView):
         return Response(_ser(request, _order_for(request, o.pk)))
 
 
+class RefundView(APIView):
+    def post(self, request, pk):
+        o = sales.refund(_order_for(request, pk), request.user)
+        return Response(_ser(request, o))
+
+
+class PurchasesView(APIView):
+    """The buyer's own real purchases (newest 50), whatever their state, so a buyer finds an order without hunting for the listing."""
+
+    def get(self, request):
+        qs = list(Order.objects.filter(buyer=request.user, funding=Order.DIRECT, practice=False).select_related('buyer', 'seller', 'listing')[:50])
+        return Response({'results': _ser(request, qs, many=True)})
+
+
 class CancelView(APIView):
     def post(self, request, pk):
         o = sales.cancel(_order_for(request, pk), request.user)
