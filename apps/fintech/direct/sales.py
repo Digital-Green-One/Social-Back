@@ -67,6 +67,25 @@ def import_sms(seller, text: str) -> dict:
     return engine.import_messages(seller, text).as_dict()
 
 
+def sender_trusted(sender: str) -> bool:
+    """Is this SMS sender name one of the providers' (settings.FINTECH_SMS_SENDERS)? Ignores case and punctuation; empty is never trusted."""
+    norm = lambda v: ''.join(ch for ch in str(v).lower() if ch.isalnum())
+    return bool(norm(sender)) and norm(sender) in {norm(x) for x in settings.FINTECH_SMS_SENDERS}
+
+
+def import_forwarded(seller, text: str, sender: str) -> dict:
+    """A message forwarded by the seller's phone. Never raises for "nothing useful" (OTPs and promotions come through here too). Only a message
+    from a known provider sender can settle an order by itself; any other is recorded and left for the seller's own "I received it"."""
+    require_enabled()
+    nums = seller_numbers(seller)
+    if not (nums['bkash'] or nums['nagad']):
+        raise serializers.ValidationError({'detail': 'Set your bKash or Nagad number first.'})
+    source = PaymentRecord.FORWARDED if sender_trusted(sender) else PaymentRecord.FORWARDED_UNVERIFIED
+    s = engine.import_messages(seller, text, source=source, lenient=True)
+    return {'recorded': len(s.created), 'duplicates': s.duplicates, 'auto_applied': s.auto_applied, 'needs_review': s.needs_review,
+            'ignored': s.ignored, 'unread': len(s.unparsed), 'sender_recognised': source == PaymentRecord.FORWARDED}
+
+
 # ---------------------------------------------------------------------------------------------------------------- buyer
 def refusal(listing: Listing, buyer):
     """Why this person cannot pay this listing directly, or None."""

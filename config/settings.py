@@ -165,6 +165,8 @@ REST_FRAMEWORK = {
     # leave this unset behind it; set it only when nginx/Caddy/a load balancer in front does. See .env.example.
     'NUM_PROXIES': int(os.environ['NUM_PROXIES']) if os.environ.get('NUM_PROXIES', '').strip() else None,
     'DEFAULT_THROTTLE_RATES': {
+        # A seller's phone forwarding payment SMS to the hook, per key.
+        'sms_hook': '100000/min' if TESTING else os.environ.get('SMS_HOOK_THROTTLE', '120/min'),
         'auth': '1000/min' if TESTING else os.environ.get('AUTH_THROTTLE', '30/min'),
         'write': '100000/min' if TESTING else os.environ.get('WRITE_THROTTLE', '120/min'),
         # Making a group chat or adding people to one puts strangers in front of other people: slower than ordinary writes.
@@ -260,6 +262,9 @@ FINTECH_ENABLED = os.environ.get('FINTECH_ENABLED', 'false').lower() in ('1', 't
 FINTECH_MODE = os.environ.get('FINTECH_MODE', 'practice')
 # Paying a seller's own bKash/Nagad number, proved by the seller's payment SMS (real money, never held by Hubbly). On whenever the fintech layer is.
 FINTECH_DIRECT_ENABLED = os.environ.get('FINTECH_DIRECT_ENABLED', 'true').lower() in ('1', 'true', 'yes', 'on')
+# Sender names a forwarded payment SMS must come from to be settled automatically (a fake "You have received Tk..." text from an ordinary number
+# must never sell a listing). Compared ignoring case and punctuation. UNVERIFIED defaults: check what your phone shows as the sender.
+FINTECH_SMS_SENDERS = [x.strip() for x in os.environ.get('FINTECH_SMS_SENDERS', 'bKash,NAGAD').split(',') if x.strip()]
 if TESTING:
     FINTECH_ENABLED = False
 FINTECH_TOPUP_MIN = int(os.environ.get('FINTECH_TOPUP_MIN', '50'))

@@ -78,8 +78,11 @@ def record(*, seller, provider: str, trx_id: str, amount, sender_phone: str, rec
         raise
 
 
-def import_messages(seller, text: str) -> Summary:
+def import_messages(seller, text: str, source: str = PaymentRecord.SMS, lenient: bool = False) -> Summary:
+    """Record and match payment messages. `lenient` (the phone forwarder, which sends every SMS, OTPs included) treats "nothing here" as a quiet no-op."""
     msgs = [m for m in split_messages(text or '') if m and m.strip()]
+    if not msgs and lenient:
+        return Summary()
     if not msgs:
         raise serializers.ValidationError({'text': ['Paste at least one payment message.']})
     if len(msgs) > MAX_MESSAGES:
@@ -97,7 +100,7 @@ def import_messages(seller, text: str) -> Summary:
             continue
         p = out.payment
         rec = record(seller=seller, provider=p.provider, trx_id=p.trx_id, amount=p.amount, sender_phone=p.sender_phone,
-                     received_at=p.received_at or now, time_inferred=p.received_at is None, raw_text=raw, parser=p.parser)
+                     received_at=p.received_at or now, time_inferred=p.received_at is None, raw_text=raw, parser=p.parser, source=source)
         if rec is None:
             s.duplicates += 1
             continue
@@ -131,6 +134,9 @@ def auto_match(seller, rec: PaymentRecord) -> Outcome:
     if rec.settled_ref:
         return Outcome('NONE', reason='already used')
     out = decide(seller, rec)
+    if out.action == 'AUTO' and rec.source == PaymentRecord.FORWARDED_UNVERIFIED:
+        # The message did not come from a known provider's sender name: anyone can text "You have received Tk...". A person must look.
+        out = Outcome('SUGGEST', out.kind, out.candidates, 'unrecognised sender')
     if out.action == 'AUTO':
         top = out.candidates[0]
         out.applied = settle(out.kind, top.order_id, rec.pk)

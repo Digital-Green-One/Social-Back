@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import NotFound
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -8,7 +9,10 @@ from apps.fintech.models import Order
 from apps.marketplace import offers as offer_rules
 from apps.marketplace.views import listing_posts
 
-from . import claims, dashboard, sales
+from apps.core.throttles import KeyedThrottle
+from apps.fintech.models import SmsKey
+
+from . import claims, dashboard, keys, sales
 from .serializers import ClaimInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
@@ -129,3 +133,55 @@ class CancelView(APIView):
     def post(self, request, pk):
         o = sales.cancel(_order_for(request, pk), request.user)
         return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class SmsKeyView(APIView):
+    """The seller's key for the SMS hook: see whether they have one, make (or replace) it, revoke it. The key is returned once, on creation."""
+
+    def _status(self, user, key=None):
+        k = SmsKey.objects.filter(user=user).first()
+        out = {'enabled': sales.enabled(), 'has_key': k is not None, 'hint': k.hint if k else '', 'created_at': k.created_at if k else None,
+               'last_used_at': k.last_used_at if k else None, 'hook_url': f'{settings.API_PUBLIC_URL}/api/fintech/direct/sms-hook/',
+               'header': 'X-Hubbly-Key', 'senders': settings.FINTECH_SMS_SENDERS}
+        if key:
+            out['key'] = key
+        return out
+
+    def get(self, request):
+        return Response(self._status(request.user))
+
+    def post(self, request):
+        sales.require_enabled()
+        return Response(self._status(request.user, keys.create(request.user)), status=201)
+
+    def delete(self, request):
+        keys.revoke(request.user)
+        return Response(self._status(request.user))
+
+
+class SmsHookView(APIView):
+    """The seller's phone forwards each payment SMS here. No sign-in: the key (header X-Hubbly-Key, never the URL, so it stays out of logs)
+    says whose phone it is. A phone forwards EVERY message (codes, offers), so anything that is not a payment is a quiet 200."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_classes = [KeyedThrottle]
+
+    FIELDS_TEXT = ('text', 'message', 'msg', 'body', 'content')
+    FIELDS_SENDER = ('sender', 'from', 'address', 'originating_address')
+
+    @staticmethod
+    def _first(data, names) -> str:
+        for n in names:
+            v = data.get(n)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+        return ''
+
+    def post(self, request):
+        k = keys.authenticate(request.headers.get('X-Hubbly-Key', ''))
+        if k is None:
+            return Response({'detail': 'Invalid key.'}, status=401)      # the same answer for missing, wrong and revoked
+        data = request.data if hasattr(request.data, 'get') else {}
+        text = self._first(data, self.FIELDS_TEXT)[:20000]
+        sender = self._first(data, self.FIELDS_SENDER)[:40]
+        return Response(sales.import_forwarded(k.user, text, sender))

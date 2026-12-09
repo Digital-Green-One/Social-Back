@@ -1,4 +1,4 @@
-from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 
 
 class WriteThrottle(UserRateThrottle):
@@ -27,3 +27,15 @@ class PublicThrottle(AnonRateThrottle):
     """The sign-in-free preview endpoints (apps/core/public.py), per address. The web server asks on behalf of crawlers and
     forwards their address, so the limit is generous: it only has to stop someone walking every id."""
     scope = 'public'
+
+
+class KeyedThrottle(SimpleRateThrottle):
+    """The phone-forwarder hook has no signed-in user: limit per key (a hash of it, never the key itself), or per address when the key is
+    missing, so guessing keys is limited too."""
+    scope = 'sms_hook'
+
+    def get_cache_key(self, request, view):
+        import hashlib
+        key = request.headers.get('X-Hubbly-Key', '')
+        ident = hashlib.sha256(key.encode()).hexdigest()[:32] if key else self.get_ident(request)
+        return self.cache_format % {'scope': self.scope, 'ident': ident}

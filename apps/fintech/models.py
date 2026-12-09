@@ -161,11 +161,22 @@ class Order(models.Model):
         ]
 
 
+class SmsKey(models.Model):
+    """A seller's key for the SMS hook: their phone forwards each payment SMS to Hubbly with it. Only the sha256 of the key is stored (it is
+    random and long, so a plain hash is enough); the key itself is shown once. One key per seller: making a new one replaces the old."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='sms_key')
+    key_hash = models.CharField(max_length=64, unique=True)
+    hint = models.CharField(max_length=12)                     # the first few characters, so the seller can tell which key their phone holds
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+
 class PaymentRecord(models.Model):
     """A payment the seller's own phone received, read from their payment SMS: evidence that money ARRIVED, the only thing that can settle a
     direct order. (seller, provider, trx_id) is unique, so pasting the same message twice counts once. `settled_ref` is the order (or
     top-up) it paid, set once."""
     SMS, MANUAL = 'SMS', 'MANUAL'
+    FORWARDED, FORWARDED_UNVERIFIED = 'FWD', 'FWDX'               # from the seller's phone through the SMS hook; FWDX = the sender is not a known provider, never settles by machine
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_records')
     provider = models.CharField(max_length=8)
     trx_id = models.CharField(max_length=20)
