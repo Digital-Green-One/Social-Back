@@ -63,3 +63,5 @@ constraints, and the books check covers wallet orders only). The parser template
 ## Consequences
 * Practice mode proves the experience, not real settlement; going live needs a real provider and a security review.
 * Disputes need human staff decisions; the ledger records them but cannot force a seller to return money.
+
+**Step 5 (seller dashboard) is built:** `apps/fintech/direct/dashboard.py` and `GET /api/fintech/direct/seller/summary/`, shown as the Money section of "My sales" with the seller's credit balance. Read-only; it counts real direct orders only.

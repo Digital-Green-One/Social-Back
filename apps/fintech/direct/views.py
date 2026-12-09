@@ -8,7 +8,7 @@ from apps.fintech.models import Order
 from apps.marketplace import offers as offer_rules
 from apps.marketplace.views import listing_posts
 
-from . import claims, sales
+from . import claims, dashboard, sales
 from .serializers import ClaimInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
@@ -42,6 +42,17 @@ class SellerView(APIView):
         ser.is_valid(raise_exception=True)
         p = sales.set_numbers(request.user, ser.validated_data['bkash_number'], ser.validated_data['nagad_number'])
         return Response({'enabled': True, 'bkash_number': p.bkash_number, 'nagad_number': p.nagad_number})
+
+
+class SummaryView(APIView):
+    """The seller's money page: totals, payments waiting for their message, recent sales and unmatched payment messages."""
+
+    def get(self, request):
+        waiting, sold = dashboard.waiting(request.user), dashboard.recent_sales(request.user)
+        ctx = {'request': request, 'states': sales.states(request.user, waiting + sold)}
+        return Response({**dashboard.summary(request.user),
+                         'waiting': DirectOrderSerializer(waiting, many=True, context=ctx).data,
+                         'sales': DirectOrderSerializer(sold, many=True, context=ctx).data})
 
 
 class SellerSmsView(APIView):
