@@ -1,7 +1,7 @@
 """
 SMS / statement-line parser.
 
-Ported from PayMatch (FinTech/backend/payments/parsing.py) so matcher changes stay measured by the same frozen evaluation.
+Ported from PayMatch (the standalone project, now retired; archived outside the repo) so matcher changes stay measured by the same frozen evaluation.
 
 HONESTY NOTE: the templates below are ILLUSTRATIVE. I have not verified the exact wording of real
 bKash / Nagad / Rocket / Upay messages. The engine is built so real samples are added as new Template

@@ -1,6 +1,6 @@
 # 0020. A fintech layer inside Hubbly: orchestration, not custody
 
-**Status:** accepted (steps 1 and 2 of 6 built: ledger, provider interface, practice provider, deposits, wallet orders with escrow, disputes, deadlines, provider webhooks)
+**Status:** accepted; all six steps built (ledger and practice wallet with escrow, direct bKash/Nagad payments, gateway for credits [ADR 0021], seller money page, browser tests). Live real-money use waits on: real SMS samples for the parser, one real gateway sandbox run, and a licensed custody provider before any wallet holds real money.
 
 ## Context
 Hubbly sells and promotes things; people want a proper fintech experience around it (wallet, buying, refunds, paying for growth). Hubbly
@@ -52,8 +52,8 @@ the wish now is for a single, proper fintech module that works with whichever re
 
 ## Plan (one commit each)
 1. Ledger, providers, practice provider, deposits (this record). 2. Orders and payments with verified webhooks, refund records.
-3. Real bKash/Nagad direct verification as a provider (replacing the dependency on PayMatch). 4. A gateway provider (credits, boosts,
-refunds). 5. Disputes, staff tools, seller dashboards. 6. Browser tests. Step 3 is built: **direct payments** (`apps/fintech/direct`) replace PayMatch. The seller's own SMS is parsed and matched by the
+3. Real bKash/Nagad direct verification (replacing the dependency on PayMatch): done. 4. A gateway provider for credits and refunds (ADR 0021): done.
+5. Disputes, staff tools, seller dashboards: done. 6. Browser tests: done (`e2e/wallet`, `direct`, `credits`, `gateway`, `seller-money`). Step 3 is built: **direct payments** (`apps/fintech/direct`) replace PayMatch. The seller's own SMS is parsed and matched by the
 parser/matcher ported from PayMatch (same frozen evaluation; message times read as Asia/Dhaka), `PaymentRecord` is the evidence, a claim
 (TrxID + the number paid from) only ever points at a record, and one record pays one order once. Direct orders have real effects (sold,
 sold-to, verified purchase) and post nothing to the ledger; credit top-ups use the same engine through a registered source. `apps/payments`
