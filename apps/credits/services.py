@@ -296,6 +296,20 @@ def import_sms(text: str) -> dict:
     return engine.import_messages(platform(), text).as_dict()
 
 
+def import_forwarded(text: str, sender: str) -> dict:
+    """A message forwarded by the PLATFORM's phone with the platform's hook key. Same rules as a seller's phone: only a known provider sender can
+    credit a top-up by itself; any other is saved and left for staff ("I saw the money")."""
+    from apps.fintech.models import PaymentRecord
+    require_enabled()
+    source = PaymentRecord.FORWARDED if sales.sender_trusted(sender) else PaymentRecord.FORWARDED_UNVERIFIED
+    s = engine.import_messages(platform(), text, source=source, lenient=True)
+    return {'recorded': len(s.created), 'duplicates': s.duplicates, 'auto_applied': s.auto_applied, 'needs_review': s.needs_review,
+            'ignored': s.ignored, 'unread': len(s.unparsed), 'sender_recognised': source == PaymentRecord.FORWARDED}
+
+
+engine.FORWARD_HANDLERS.append(lambda user: import_forwarded if user.pk == platform().pk else None)
+
+
 class TopUpSource(engine.Source):
     """Lets the direct-payment engine settle a top-up from a record of the platform's own number."""
     kind = 'topup'

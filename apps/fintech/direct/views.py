@@ -12,7 +12,7 @@ from apps.marketplace.views import listing_posts
 from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
-from . import claims, dashboard, keys, sales
+from . import claims, dashboard, engine, keys, sales
 from .serializers import ClaimInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
@@ -184,4 +184,5 @@ class SmsHookView(APIView):
         data = request.data if hasattr(request.data, 'get') else {}
         text = self._first(data, self.FIELDS_TEXT)[:20000]
         sender = self._first(data, self.FIELDS_SENDER)[:40]
-        return Response(sales.import_forwarded(k.user, text, sender))
+        handler = engine.forward_handler(k.user) or sales.import_forwarded
+        return Response(handler(k.user, text, sender) if handler is sales.import_forwarded else handler(text, sender))

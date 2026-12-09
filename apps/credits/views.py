@@ -192,6 +192,33 @@ class StaffTopUpReverseView(StaffView):
         return Response(s.TopUpSerializer(services.reverse_topup(t, request.user)).data)
 
 
+class StaffSmsKeyView(StaffView):
+    """The key the platform's own phone uses to forward its payment messages (so credit top-ups need nobody to paste). Same shape as a seller's."""
+
+    def _status(self, key=None):
+        from apps.fintech.models import SmsKey
+        k = SmsKey.objects.filter(user=services.platform()).first()
+        out = {'enabled': services.enabled(), 'has_key': k is not None, 'hint': k.hint if k else '', 'created_at': k.created_at if k else None,
+               'last_used_at': k.last_used_at if k else None, 'hook_url': f'{settings.API_PUBLIC_URL}/api/fintech/direct/sms-hook/',
+               'header': 'X-Hubbly-Key', 'senders': settings.FINTECH_SMS_SENDERS}
+        if key:
+            out['key'] = key
+        return out
+
+    def get(self, request):
+        return Response(self._status())
+
+    def post(self, request):
+        from apps.fintech.direct import keys
+        services.require_enabled()
+        return Response(self._status(keys.create(services.platform())), status=201)
+
+    def delete(self, request):
+        from apps.fintech.direct import keys
+        keys.revoke(services.platform())
+        return Response(self._status())
+
+
 class StaffSmsView(StaffView):
     def post(self, request):
         ser = s.SmsInput(data=request.data)

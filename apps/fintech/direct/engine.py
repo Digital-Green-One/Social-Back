@@ -40,6 +40,16 @@ class Source:
 
 
 SOURCES: dict[str, Source] = {}
+FORWARD_HANDLERS: list = []       # callables (user) -> handler(text, sender) | None: who owns an SMS-hook key besides an ordinary seller
+
+
+def forward_handler(user):
+    """The function that should receive messages forwarded with this user's hook key (the platform's, for credit top-ups), or None for a seller."""
+    for h in FORWARD_HANDLERS:
+        fn = h(user)
+        if fn is not None:
+            return fn
+    return None
 
 
 def register(source: Source) -> None:

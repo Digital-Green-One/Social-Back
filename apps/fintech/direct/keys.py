@@ -8,6 +8,8 @@ from django.utils import timezone
 
 from apps.fintech.models import SmsKey
 
+from . import engine
+
 PREFIX = 'hbk_'
 TOUCH_EVERY = timedelta(minutes=1)          # last_used_at is only rewritten this often, so a busy phone does not write on every message
 
@@ -33,7 +35,8 @@ def authenticate(key: str):
     if not key or not key.startswith(PREFIX) or len(key) > 100:
         return None
     k = SmsKey.objects.select_related('user').filter(key_hash=_hash(key)).first()
-    if k is None or not k.user.is_active:
+    # A key belongs to an active person, or to the platform itself (its system account cannot log in, but staff issue it a key).
+    if k is None or not (k.user.is_active or engine.forward_handler(k.user) is not None):
         return None
     now = timezone.now()
     if k.last_used_at is None or now - k.last_used_at > TOUCH_EVERY:

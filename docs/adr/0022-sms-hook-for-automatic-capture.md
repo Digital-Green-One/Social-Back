@@ -22,7 +22,10 @@ message came from. A fake "You have received Tk 5,000..." text sent from an ordi
 * **Messages are still matched by the same engine** (claim + amount + number + time), so a forwarded payment cannot settle an order the buyer
   did not claim and pay for.
 
+* **The platform's own phone works the same way** for credit top-ups: staff make a key in Admin > Credits, messages forwarded with it go to the platform's
+  payment records (`credits.services.import_forwarded`, registered through `engine.FORWARD_HANDLERS` so fintech never imports credits). The same sender rule applies:
+  only a known provider sender credits a top-up by itself; anything else waits for staff ("I saw the money"). The platform's system account cannot log in but may hold a key.
+
 ## Not done / follow-ups
-* A key for the platform's own number, so credit top-ups are captured too.
 * The default sender names and the forwarder apps' payload field names are not verified against real devices.
 * Use https in production: the key travels in a header.
