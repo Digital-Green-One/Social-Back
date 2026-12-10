@@ -47,11 +47,11 @@ class DirectApiTests(Base):
         with override_settings(FINTECH_DIRECT_ENABLED=False):
             self.assertEqual(self.cb.get('/api/marketplace/options/').data['direct_enabled'], False)
 
-    def test_the_buyer_cannot_pay_until_the_seller_has_numbers_and_is_told_why(self):
+    def test_a_seller_with_no_numbers_can_still_be_paid_in_cash(self):
         d = self.cb.get(f'/api/fintech/direct/listings/{self.pid}/').data
-        self.assertEqual((d['can_pay'], d['seller_ready']), (False, False))
-        self.assertIn('not set up payments', d['reason'])
-        self.assertEqual(self.pay().status_code, 400)
+        self.assertEqual((d['can_pay'], d['seller_ready']), (True, False))             # no number to send to, but a handover code is enough
+        r = self.pay()
+        self.assertEqual((r.status_code, r.data['pay_to']['bkash'], r.data['pay_to']['nagad']), (201, '', ''))
 
     def test_the_whole_flow_over_http(self):
         self.numbers()
@@ -61,7 +61,7 @@ class DirectApiTests(Base):
         self.assertEqual(r.status_code, 201, r.content)
         oid = r.data['id']
         self.assertEqual((r.data['status'], r.data['pay_to']['bkash'], r.data['pay_to']['amount']), ('awaiting', '01811111111', '5000.00'))
-        self.assertEqual(r.data['actions'], {'claim': True, 'cancel': True, 'confirm': False, 'refund': False, 'report': False})
+        self.assertEqual(r.data['actions'], {'claim': True, 'cancel': True, 'confirm': False, 'handover': False, 'refund': False, 'report': False})
         c = self.cb.post(f'/api/fintech/direct/orders/{oid}/claim/', {'trx_id': '9g7a1b2c3d', 'sender_phone': '01712345678'}, format='json')
         self.assertEqual((c.status_code, c.data['claim_state'], c.data['status']), (200, 'NOT_RECEIVED', 'awaiting'))
         s = self.ca.post('/api/fintech/direct/seller/sms/', {'text': sms()}, format='json')

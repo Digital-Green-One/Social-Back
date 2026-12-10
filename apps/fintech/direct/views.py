@@ -13,7 +13,7 @@ from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
 from . import claims, dashboard, engine, keys, reports, sales
-from .serializers import ClaimInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+from .serializers import ClaimInput, HandoverInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
 def _ser(request, orders, many=False):
@@ -112,6 +112,16 @@ class ClaimView(APIView):
 class ConfirmView(APIView):
     def post(self, request, pk):
         o = sales.confirm_by_seller(_order_for(request, pk), request.user)
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class HandoverView(APIView):
+    """The seller types the code the buyer read out at the handover."""
+
+    def post(self, request, pk):
+        ser = HandoverInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        o = sales.confirm_with_code(_order_for(request, pk), request.user, ser.validated_data['code'])
         return Response(_ser(request, _order_for(request, o.pk)))
 
 

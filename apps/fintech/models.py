@@ -141,7 +141,8 @@ class Order(models.Model):
     claimed_trx_id = models.CharField(max_length=20, blank=True)
     claimed_phone = models.CharField(max_length=11, blank=True)
     claim_changes = models.PositiveSmallIntegerField(default=0)
-    evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | SELLER_CONFIRMED
+    evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | HANDOVER_CODE | SELLER_CONFIRMED
+    code_tries = models.PositiveSmallIntegerField(default=0)       # wrong handover codes the seller has typed (locked at MAX_CODE_TRIES)
     paid_at = models.DateTimeField(null=True, blank=True)
     reminded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the buyer was nudged to finish paying (once)
     refunded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the seller said they paid the buyer back

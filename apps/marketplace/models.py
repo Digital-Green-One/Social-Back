@@ -16,6 +16,7 @@ class Listing(models.Model):
     category = models.CharField(max_length=30, choices=[(c, c) for c in CATEGORIES])
     condition = models.CharField(max_length=10, choices=CONDITIONS, default='good')
     location = models.CharField(max_length=100, blank=True)
+    city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES
     status = models.CharField(max_length=10, choices=[(AVAILABLE, AVAILABLE), (SOLD, SOLD)], default=AVAILABLE)
     # Who bought it, chosen by the seller when marking it sold (None: sold elsewhere or not said). A confirmed buyer can leave a
     # "verified purchase" review without having to chat first (see reviews/services.py).
@@ -23,7 +24,7 @@ class Listing(models.Model):
     view_count = models.PositiveIntegerField(default=0)     # opens of the listing page by people other than the seller (approximate)
 
     class Meta:
-        indexes = [models.Index(fields=['status', 'category'])]
+        indexes = [models.Index(fields=['status', 'category']), models.Index(fields=['city', 'status'])]
 
 
 class Offer(models.Model):

@@ -6,6 +6,8 @@ that buyer, which is what makes their review a verified purchase. Hubbly holds n
 
 A seller can also confirm by hand ("I got it"): that settles the order too, but it is recorded as the seller's word, not a payment record.
 Unlike the wallet's practice money, this has real-world effects (sold, sold-to, verified purchase)."""
+import hashlib
+import hmac
 import re
 from datetime import timedelta
 from decimal import Decimal
@@ -29,7 +31,8 @@ from apps.fintech.models import FintechProfile, Order, PaymentRecord
 from . import claims, engine, matcher, phone
 
 MAX_CLAIM_CHANGES = 3
-EVIDENCE_RECORD, EVIDENCE_SELLER = 'PAYMENT_RECORD', 'SELLER_CONFIRMED'
+MAX_CODE_TRIES = 5
+EVIDENCE_RECORD, EVIDENCE_SELLER, EVIDENCE_CODE = 'PAYMENT_RECORD', 'SELLER_CONFIRMED', 'HANDOVER_CODE'
 
 
 def enabled() -> bool:
@@ -102,10 +105,7 @@ def refusal(listing: Listing, buyer):
         return 'This listing has been sold.'
     if listing.currency != settings.FINTECH_CURRENCY:
         return f'Online payment is available for listings priced in {settings.FINTECH_CURRENCY}.'
-    nums = seller_numbers(seller)
-    if not (nums['bkash'] or nums['nagad']):
-        return 'The seller has not set up payments yet. Ask them in the chat.'
-    return None
+    return None       # a seller with no bKash/Nagad number can still be paid in cash: the order is closed with the handover code
 
 
 def _live(listing, buyer):
@@ -148,6 +148,38 @@ def place(listing: Listing, buyer) -> Order:
 def pay_to(order: Order) -> dict:
     nums = seller_numbers(order.seller)
     return {'bkash': nums['bkash'], 'nagad': nums['nagad'], 'amount': str(order.amount), 'reference': order.ref}
+
+
+def handover_code(order: Order) -> str:
+    """The buyer's six-digit code for this order, worked out from the order and the server secret (nothing extra is stored). The buyer reads it to the
+    seller when they meet and the money or the thing changes hands; the seller typing it in is proof the buyer was there and agreed."""
+    digest = hmac.new(settings.SECRET_KEY.encode(), f'handover:{order.ref}'.encode(), hashlib.sha256).digest()
+    return f'{int.from_bytes(digest[:4], "big") % 1_000_000:06d}'
+
+
+def confirm_with_code(order: Order, seller, code: str) -> Order:
+    """The seller types the code the buyer read out. Settles the order like a payment would, recorded as HANDOVER_CODE: stronger than the seller's
+    bare word (the buyer had to take part), weaker than a payment record (no money is checked). Five wrong tries lock the code."""
+    require_enabled()
+    code = re.sub(r'\D', '', str(code))
+    with transaction.atomic():
+        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        if o.seller_id != seller.pk:
+            raise PermissionDenied('Only the seller can enter the handover code.')
+        if o.funding != Order.DIRECT or o.status != Order.AWAITING:
+            raise serializers.ValidationError({'detail': f'This order is {o.status}.'})
+        if o.code_tries >= MAX_CODE_TRIES:
+            raise serializers.ValidationError({'detail': 'Too many wrong codes. Use “I received it” instead, or ask the buyer to cancel and start again.'})
+        wrong = not hmac.compare_digest(code, handover_code(o))
+        if wrong:
+            o.code_tries += 1
+            o.save(update_fields=['code_tries', 'updated_at'])
+        else:
+            _complete(o, EVIDENCE_CODE)
+    if wrong:                                       # raised after the block, or the failed try would roll back with it and never count
+        left = MAX_CODE_TRIES - o.code_tries
+        raise serializers.ValidationError({'detail': f'That code is not right. {left} {"try" if left == 1 else "tries"} left.'})
+    return o
 
 
 def claim(order: Order, buyer, trx_id: str, sender_phone: str) -> Order:
@@ -294,7 +326,7 @@ def _complete(o: Order, evidence: str) -> None:
     notify(seller, buyer, 'payment_received', post=listing.post)
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
     chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed'
-                                              f'{" (verified against the seller’s payment message)" if o.evidence == EVIDENCE_RECORD else " (confirmed by the seller)"}.')
+                                              f'{ {EVIDENCE_RECORD: " (verified against the seller’s payment message)", EVIDENCE_CODE: " (the buyer’s handover code was entered)"}.get(o.evidence, " (confirmed by the seller)") }.')
     Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
 
 

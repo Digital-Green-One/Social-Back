@@ -72,13 +72,9 @@ class SetupTests(DirectCase):
         with self.assertRaises(serializers.ValidationError):
             self.place()
 
-    def test_cannot_pay_your_own_listing_a_sold_one_or_one_without_numbers(self):
+    def test_cannot_pay_your_own_listing(self):
         with self.assertRaises(serializers.ValidationError):
             sales.place(self.listing(), self.amy)
-        FintechProfile.objects.filter(user=self.amy).update(bkash_number='', nagad_number='')
-        with self.assertRaises(serializers.ValidationError) as c:
-            self.place()
-        self.assertIn('not set up payments', str(c.exception.detail))
 
     def test_the_price_is_the_agreed_price_and_placing_twice_is_one_order(self):
         a = self.place()

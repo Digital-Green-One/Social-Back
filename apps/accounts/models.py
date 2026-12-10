@@ -11,6 +11,7 @@ class User(AbstractUser):
     cover = models.ImageField(upload_to=UploadTo('covers'), null=True, blank=True)
     bio = models.CharField(max_length=300, blank=True)
     location = models.CharField(max_length=100, blank=True)
+    city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES: what "near me" uses
     workplace = models.CharField(max_length=100, blank=True)
     education = models.CharField(max_length=100, blank=True)
     website = models.URLField(blank=True)

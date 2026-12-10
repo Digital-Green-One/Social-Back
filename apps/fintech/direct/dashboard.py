@@ -63,9 +63,9 @@ def summary(seller) -> dict:
 
 
 def verified_sales(user) -> int:
-    """A public trust signal: completed direct sales proved by a payment message, to distinct buyers other than the seller. A sale the seller only
-    confirmed by hand does not count (it is their word), and a refunded one is no longer paid."""
-    return (Order.objects.filter(seller=user, funding=Order.DIRECT, practice=False, status=Order.PAID, evidence='PAYMENT_RECORD')
+    """A public trust signal: completed direct sales proved by a payment message or by the buyer's own handover code, to distinct buyers other than
+    the seller. A sale the seller only confirmed by hand does not count (it is their word), and a refunded one is no longer paid."""
+    return (Order.objects.filter(seller=user, funding=Order.DIRECT, practice=False, status=Order.PAID, evidence__in=['PAYMENT_RECORD', 'HANDOVER_CODE'])
             .exclude(buyer=user).values('buyer').distinct().count())
 
 

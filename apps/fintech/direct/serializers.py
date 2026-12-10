@@ -14,11 +14,12 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     claim_state = serializers.SerializerMethodField()
     pay_to = serializers.SerializerMethodField()
     you = serializers.SerializerMethodField()
+    handover_code = serializers.SerializerMethodField()
     actions = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
-        fields = ['id', 'ref', 'listing_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to',
+        fields = ['id', 'ref', 'listing_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
                   'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
@@ -31,6 +32,10 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     def get_pay_to(self, o):
         return sales.pay_to(o) if o.status == Order.AWAITING else None
 
+    def get_handover_code(self, o):
+        """Only the buyer, only while the order is open: the seller must hear it from them."""
+        return sales.handover_code(o) if o.status == Order.AWAITING and self.context['request'].user.pk == o.buyer_id else None
+
     def get_you(self, o):
         return 'buyer' if self.context['request'].user.pk == o.buyer_id else 'seller'
 
@@ -38,6 +43,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         uid = self.context['request'].user.pk
         waiting = o.status == Order.AWAITING
         return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
+                'handover': waiting and uid == o.seller_id and o.code_tries < sales.MAX_CODE_TRIES,
                 'refund': o.status == Order.PAID and uid == o.seller_id,
                 'report': o.status in (Order.PAID, Order.REFUNDED) or (o.status == Order.AWAITING and bool(o.claimed_trx_id))}
 
@@ -50,6 +56,10 @@ class SellerNumbersInput(serializers.Serializer):
 class ClaimInput(serializers.Serializer):
     trx_id = serializers.CharField(max_length=20)
     sender_phone = serializers.CharField(max_length=20)
+
+
+class HandoverInput(serializers.Serializer):
+    code = serializers.CharField(max_length=12)
 
 
 class SmsInput(serializers.Serializer):

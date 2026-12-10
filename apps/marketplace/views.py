@@ -16,6 +16,7 @@ from apps.accounts.serializers import MiniUserSerializer
 from apps.chat.models import Message
 from apps.core.mail import mail_enabled
 from apps.core.mixins import paginate
+from apps.core.places import CITIES
 from apps.core.pagination import NewestFirstCursor
 from apps.moderation.spam import check_post
 from apps.notifications.services import notify, notify_many
@@ -61,6 +62,8 @@ class ListingListCreateView(APIView):
             qs = qs.filter(listing__category=p['category'])
         if p.get('condition'):
             qs = qs.filter(listing__condition=p['condition'])
+        if p.get('city'):                      # "near me": the web sends the viewer's own city
+            qs = qs.filter(listing__city=p['city'])
         for key, lookup in (('min_price', 'listing__price__gte'), ('max_price', 'listing__price__lte')):
             if p.get(key):
                 qs = qs.filter(**{lookup: parse_price(key, p[key])})
@@ -88,7 +91,7 @@ class ListingListCreateView(APIView):
             raise serializers.ValidationError({'media': ['Listings accept photos only.']})
         post = Post.objects.create(author=request.user, kind=Post.LISTING, privacy=Post.PUBLIC, content=d['description'].strip())
         Listing.objects.create(post=post, title=d['title'], price=d['price'], currency=d.get('currency', settings.DEFAULT_CURRENCY),
-                               category=d['category'], condition=d['condition'], location=d['location'].strip())
+                               category=d['category'], condition=d['condition'], location=d['location'].strip(), city=d['city'])
         save_media(post, files, kinds)
         check_post(post)
         return Response(serialize_post(request, post.pk), status=201)
@@ -115,7 +118,7 @@ class ListingDetailView(APIView):
         was_status, was_price, was_buyer = listing.status, listing.price, listing.sold_to_id
         if d.get('currency', listing.currency) != listing.currency and (listing.offers.exists() or listing.fintech_orders.exists()):
             raise serializers.ValidationError({'currency': ['The currency cannot change once there are offers or payments on this listing.']})
-        for f in ('title', 'price', 'currency', 'category', 'condition', 'location', 'status'):
+        for f in ('title', 'price', 'currency', 'category', 'condition', 'location', 'city', 'status'):
             if f in d:
                 setattr(listing, f, d[f].strip() if isinstance(d[f], str) else d[f])
         if not listing.title:
@@ -159,6 +162,7 @@ class OptionsView(APIView):
                          'fintech_enabled': bool(settings.FINTECH_ENABLED),     # the page shows Wallet and the wallet buy panel only then
                          'direct_enabled': bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED),     # "pay the seller directly" shows only then
                          'credits_enabled': bool(settings.CREDITS_ENABLED and settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED),     # Credits and Sponsored only then
+                         'cities': CITIES,
                          'conditions': [{'value': v, 'label': l} for v, l in Listing.CONDITIONS]})
 
 

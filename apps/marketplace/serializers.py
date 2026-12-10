@@ -2,6 +2,8 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
+from apps.core.places import CITIES
+
 from .models import Listing
 
 
@@ -12,6 +14,7 @@ class ListingInputSerializer(serializers.Serializer):
     category = serializers.ChoiceField(choices=Listing.CATEGORIES)
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], default='good')
     location = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
+    city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True, default='')
     description = serializers.CharField(max_length=5000, required=False, allow_blank=True, default='')
     media = serializers.ListField(child=serializers.FileField(), required=False, max_length=10)
 
@@ -29,6 +32,7 @@ class ListingUpdateSerializer(serializers.Serializer):
     category = serializers.ChoiceField(choices=Listing.CATEGORIES, required=False)
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], required=False)
     location = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True)
     description = serializers.CharField(max_length=5000, required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=[Listing.AVAILABLE, Listing.SOLD], required=False)
     # With status sold: who bought it (a user id), or null for "sold elsewhere". Must be someone who dealt with the seller.
