@@ -264,6 +264,7 @@ FINTECH_MODE = os.environ.get('FINTECH_MODE', 'practice')
 FINTECH_DIRECT_ENABLED = os.environ.get('FINTECH_DIRECT_ENABLED', 'true').lower() in ('1', 'true', 'yes', 'on')
 # Sender names a forwarded payment SMS must come from to be settled automatically (a fake "You have received Tk..." text from an ordinary number
 # must never sell a listing). Compared ignoring case and punctuation. UNVERIFIED defaults: check what your phone shows as the sender.
+FINTECH_DIRECT_REMIND_HOURS = int(os.environ.get('FINTECH_DIRECT_REMIND_HOURS', '24'))      # nudge a buyer once if they have not said they paid after this many hours (0 = never)
 FINTECH_DIRECT_EXPIRE_DAYS = int(os.environ.get('FINTECH_DIRECT_EXPIRE_DAYS', '3'))      # an order nobody has claimed to pay is closed after this many days (0 = never)
 FINTECH_SMS_SENDERS = [x.strip() for x in os.environ.get('FINTECH_SMS_SENDERS', 'bKash,NAGAD').split(',') if x.strip()]
 if TESTING:

@@ -229,6 +229,27 @@ def refund(order: Order, seller) -> Order:
     return o
 
 
+def remind_unclaimed(hours: int | None = None) -> int:
+    """Once per order, nudge a buyer who started paying but has not said they paid. Only orders that have not been claimed, so nobody who already paid is
+    told to pay. Returns how many were nudged."""
+    hours = settings.FINTECH_DIRECT_REMIND_HOURS if hours is None else hours
+    if hours <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(hours=hours)
+    n = 0
+    for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', reminded_at__isnull=True,
+                                        created_at__lt=cutoff).values_list('pk', flat=True)):
+        with transaction.atomic():
+            o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
+            if o.status != Order.AWAITING or o.claimed_trx_id or o.reminded_at:
+                continue
+            o.reminded_at = timezone.now()
+            o.save(update_fields=['reminded_at', 'updated_at'])
+            notify(o.buyer, o.seller, 'payment_reminder', post=o.listing.post if o.listing_id else None)
+            n += 1
+    return n
+
+
 def expire_unclaimed(days: int | None = None) -> int:
     """Close direct orders where the buyer never said they paid (no TrxID) and that are older than `days`, so a listing is not held up by someone
     who wandered off. An order WITH a claim is never closed here: that buyer may have paid, and the seller decides. Returns how many were closed."""

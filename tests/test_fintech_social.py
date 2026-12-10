@@ -152,3 +152,33 @@ class SocialFintechTests(Base):
         self.assertIn('1 unpaid direct order(s) closed', out.getvalue())
         _, again = self.order(self.cc, claim=False)                       # the freed buyer slot works: a closed order does not block a new one
         self.assertEqual(Order.objects.get(pk=again).status, 'awaiting')
+
+
+@override_settings(**ON)
+class ReminderTests(SocialFintechTests):
+    def test_an_unclaimed_order_gets_one_nudge_after_a_day_and_never_two(self):
+        _, oid = self.order(claim=False)
+        self.assertEqual(sales.remind_unclaimed(), 0)                       # too fresh
+        self.age(oid, 1)
+        self.assertEqual(sales.remind_unclaimed(), 1)
+        n = Notification.objects.filter(recipient=self.bob, actor=self.amy, verb='payment_reminder')
+        self.assertEqual(n.count(), 1)
+        self.assertEqual(sales.remind_unclaimed(), 0)
+        self.assertEqual(Order.objects.get(pk=oid).status, 'awaiting')      # a reminder never closes or changes the order
+
+    def test_nobody_who_has_said_they_paid_or_has_paid_is_nudged(self):
+        _, claimed = self.order(claim=True)
+        self.age(claimed, 3)
+        _, cancelled = self.order(self.cc, claim=False)
+        self.age(cancelled, 3)
+        self.cc.post(f'/api/fintech/direct/orders/{cancelled}/cancel/')
+        self.assertEqual(sales.remind_unclaimed(), 0)
+
+    def test_can_be_switched_off_and_runs_from_the_command(self):
+        _, oid = self.order(claim=False)
+        self.age(oid, 2)
+        with override_settings(FINTECH_DIRECT_REMIND_HOURS=0):
+            self.assertEqual(sales.remind_unclaimed(), 0)
+        out = StringIO()
+        call_command('release_due_orders', stdout=out)
+        self.assertIn('1 buyer(s) reminded', out.getvalue())

@@ -143,6 +143,7 @@ class Order(models.Model):
     claim_changes = models.PositiveSmallIntegerField(default=0)
     evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | SELLER_CONFIRMED
     paid_at = models.DateTimeField(null=True, blank=True)
+    reminded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the buyer was nudged to finish paying (once)
     refunded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the seller said they paid the buyer back
     dispute_reason = models.CharField(max_length=500, blank=True)
     resolution_note = models.CharField(max_length=500, blank=True)
