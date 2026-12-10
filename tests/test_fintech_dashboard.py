@@ -106,3 +106,32 @@ class SellerSummaryTests(Base):
         pid = self.sell('Last')
         self.buy(pid, self.cc)
         self.assertLessEqual(len(self.ca.get(URL).data['waiting']), 20)
+
+
+@override_settings(**ON)
+class SalesCsvTests(Base):
+    URL = '/api/fintech/direct/seller/sales.csv'
+
+    def setUp(self):
+        self.amy, self.bob = self.make_user('amy'), self.make_user('bob')
+        self.ca, self.cb = self.client_for(self.amy), self.client_for(self.bob)
+        self.ca.put('/api/fintech/direct/seller/', {'bkash_number': '01811111111'}, format='json')
+
+    def sale(self, title, trx):
+        pid = self.ca.post('/api/marketplace/listings/', {'title': title, 'price': '100', 'currency': 'BDT', 'category': 'Electronics',
+                                                           'condition': 'good', 'media': [png()]}, format='multipart').data['id']
+        oid = self.cb.post(f'/api/fintech/direct/listings/{pid}/pay/', {}, format='json').data['id']
+        self.cb.post(f'/api/fintech/direct/orders/{oid}/claim/', {'trx_id': trx, 'sender_phone': '01712345678'}, format='json')
+        self.ca.post('/api/fintech/direct/seller/sms/', {'text': sms('100.00', '01712345678', trx)}, format='json')
+        return oid
+
+    def test_only_my_paid_sales_as_a_csv_with_formulas_neutralised(self):
+        import csv, io
+        self.sale('=HYPERLINK("http://x")', 'AA11BB22CC')
+        r = self.ca.get(self.URL)
+        self.assertEqual((r.status_code, r['Content-Type'].split(';')[0]), (200, 'text/csv'))
+        rows = list(csv.reader(io.StringIO(r.content.decode())))
+        self.assertEqual(rows[0][:3], ['order', 'paid_at', 'listing'])
+        self.assertEqual((len(rows), rows[1][2], rows[1][4], rows[1][6], rows[1][7]), (2, "'=HYPERLINK(\"http://x\")", '100.00', 'paid', 'PAYMENT_RECORD'))
+        self.assertEqual(len(list(csv.reader(io.StringIO(self.cb.get(self.URL).content.decode())))), 1)     # a buyer has no sales: header only
+        self.assertEqual(self.client.get(self.URL).status_code, 401)

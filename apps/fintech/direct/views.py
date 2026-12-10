@@ -169,6 +169,20 @@ class CancelView(APIView):
         return Response(_ser(request, _order_for(request, o.pk)))
 
 
+class SalesCsvView(APIView):
+    """The seller's paid and refunded direct sales as a spreadsheet file (their own accounting). Only their own orders."""
+
+    def get(self, request):
+        import csv
+        from django.http import HttpResponse
+        resp = HttpResponse(content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition'] = 'attachment; filename="hubbly-sales.csv"'
+        w = csv.writer(resp)
+        w.writerow(dashboard.CSV_HEADER)
+        w.writerows(dashboard.sales_rows(request.user))
+        return resp
+
+
 class SmsKeyView(APIView):
     """The seller's key for the SMS hook: see whether they have one, make (or replace) it, revoke it. The key is returned once, on creation."""
 

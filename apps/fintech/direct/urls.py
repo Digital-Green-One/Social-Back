@@ -5,6 +5,7 @@ from . import views as v
 urlpatterns = [
     path('seller/', v.SellerView.as_view()),
     path('seller/summary/', v.SummaryView.as_view()),
+    path('seller/sales.csv', v.SalesCsvView.as_view()),
     path('seller/sms-key/', v.SmsKeyView.as_view()),
     path('sms-hook/', v.SmsHookView.as_view()),
     path('seller/sms/', v.SellerSmsView.as_view()),
