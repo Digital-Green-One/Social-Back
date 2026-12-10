@@ -11,5 +11,5 @@ class NotificationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Notification
-        fields = ['id', 'verb', 'message', 'actor', 'post_id', 'comment_id', 'group_id', 'conversation_id', 'read', 'created_at']
+        fields = ['id', 'verb', 'message', 'actor', 'post_id', 'comment_id', 'group_id', 'conversation_id', 'task_id', 'read', 'created_at']
         read_only_fields = fields

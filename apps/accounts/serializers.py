@@ -43,7 +43,7 @@ class MeSerializer(MiniUserSerializer):
     class Meta:
         model = User
         fields = MiniUserSerializer.Meta.fields + [
-            'email', 'bio', 'location', 'city', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
+            'email', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
             'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
         ]
         read_only_fields = fields
@@ -68,7 +68,7 @@ class MeUpdateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['first_name', 'last_name', 'bio', 'location', 'city', 'workplace', 'education', 'website', 'birthday',
+        fields = ['first_name', 'last_name', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'birthday',
                   'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
 
     def validate_first_name(self, v):
@@ -164,6 +164,6 @@ class ProfileSerializer(MiniUserSerializer):
     class Meta:
         model = User
         fields = MiniUserSerializer.Meta.fields + [
-            'cover', 'bio', 'location', 'city', 'workplace', 'education', 'website', 'date_joined',
+            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined',
         ]
         read_only_fields = fields

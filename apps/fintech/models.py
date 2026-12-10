@@ -123,6 +123,7 @@ class Order(models.Model):
     WALLET, DIRECT = 'wallet', 'direct'
 
     listing = models.ForeignKey('marketplace.Listing', null=True, on_delete=models.SET_NULL, related_name='fintech_orders')
+    task = models.ForeignKey('marketplace.Task', null=True, blank=True, on_delete=models.SET_NULL, related_name='orders')   # a job instead of a listing
     title = models.CharField(max_length=120)                      # kept if the listing is later deleted
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
@@ -159,6 +160,7 @@ class Order(models.Model):
             models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=True, status__in=['funded', 'shipped', 'disputed']), name='one_live_practice_order_per_listing'),
             models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=False, status__in=['funded', 'shipped', 'disputed']), name='one_live_wallet_order_per_listing'),
             models.UniqueConstraint(fields=['listing', 'buyer'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_buyer'),
+            models.UniqueConstraint(fields=['task'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_task'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_order_amount_positive'),
         ]
 

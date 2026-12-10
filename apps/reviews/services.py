@@ -8,14 +8,22 @@ from .models import Review
 NOT_ELIGIBLE = 'You can review a seller after you have exchanged messages with them.'
 
 
+def _paid_orders():
+    """Direct orders that were settled (a sale, or a task done): the seller took part, so the buyer may review them."""
+    from apps.fintech.models import Order
+    return Order.objects.filter(funding=Order.DIRECT, practice=False, status=Order.PAID)
+
+
 def bought_from(reviewer, seller):
-    """Did `seller` name `reviewer` as the buyer of one of their listings? (A confirmed purchase.)"""
-    return Listing.objects.filter(post__author=seller, sold_to=reviewer).exists()
+    """Did `seller` name `reviewer` as the buyer of one of their listings, or did the two settle a payment or a task? (A confirmed deal.)"""
+    return (Listing.objects.filter(post__author=seller, sold_to=reviewer).exists()
+            or _paid_orders().filter(seller=seller, buyer=reviewer).exists())
 
 
 def with_verified(qs):
     """Annotate reviews with `verified`: the reviewer is the confirmed buyer of one of the seller's listings (one query)."""
-    return qs.annotate(verified=Exists(Listing.objects.filter(post__author=OuterRef('seller'), sold_to=OuterRef('reviewer'))))
+    return qs.annotate(verified=Exists(Listing.objects.filter(post__author=OuterRef('seller'), sold_to=OuterRef('reviewer')))
+                       | Exists(_paid_orders().filter(seller=OuterRef('seller'), buyer=OuterRef('reviewer'))))
 
 
 def has_dealt_with(reviewer, seller):

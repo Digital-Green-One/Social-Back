@@ -161,6 +161,7 @@ class OptionsView(APIView):
         return Response({'categories': Listing.CATEGORIES, 'currencies': Listing.CURRENCIES, 'default_currency': settings.DEFAULT_CURRENCY,
                          'fintech_enabled': bool(settings.FINTECH_ENABLED),     # the page shows Wallet and the wallet buy panel only then
                          'direct_enabled': bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED),     # "pay the seller directly" shows only then
+                         'tasks_enabled': bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED),     # local tasks need a way to be paid
                          'credits_enabled': bool(settings.CREDITS_ENABLED and settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED),     # Credits and Sponsored only then
                          'cities': CITIES,
                          'conditions': [{'value': v, 'label': l} for v, l in Listing.CONDITIONS]})

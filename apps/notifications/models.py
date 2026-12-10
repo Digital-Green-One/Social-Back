@@ -35,6 +35,12 @@ class Notification(models.Model):
         'fin_released': 'released the practice payment on an order',
         'fin_refunded': 'cancelled or refunded a practice order',
         'fin_disputed': 'opened a dispute on a practice order',
+        'task_nearby': 'posted a task near you',
+        'task_bid': 'offered to do your task',
+        'task_bid_accepted': 'chose you for a task',
+        'task_helper_left': 'can no longer do your task',
+        'task_done': 'closed a task as done',
+        'task_cancelled': 'cancelled a task you were chosen for',
         'credits_added': 'added credit to your account',
         'credits_reversed': 'took back credit because a top-up payment was reversed',
     }
@@ -46,6 +52,7 @@ class Notification(models.Model):
     group = models.ForeignKey('communities.Group', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     # A group chat ("Alice started a call in Weekend trip"): set instead of `group` when the place is a chat, not a community.
     conversation = models.ForeignKey('chat.Conversation', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    task = models.ForeignKey('marketplace.Task', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
     read = models.BooleanField(default=False)
     emailed_at = models.DateTimeField(null=True, blank=True)    # when it went out in a digest email (None: not yet / never)
     created_at = models.DateTimeField(auto_now_add=True)

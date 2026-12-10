@@ -145,6 +145,24 @@ def place(listing: Listing, buyer) -> Order:
     return live
 
 
+def place_task_order(task, helper, amount) -> Order:
+    """The poster chose a helper's bid: the order they will settle (cash, bKash/Nagad, proved by the helper's message, or just the handover code).
+    The poster is the buyer, the helper the seller. Called by marketplace.tasks.accept with the task locked."""
+    require_enabled()
+    if is_blocked_between(task.poster, helper):
+        raise PermissionDenied('You cannot work with this person.')
+    if task.currency != settings.FINTECH_CURRENCY:
+        raise serializers.ValidationError({'detail': f'Tasks are paid in {settings.FINTECH_CURRENCY}.'})
+    amount = ledger.q(amount)
+    if amount <= 0:
+        raise serializers.ValidationError({'detail': 'The amount must be more than zero.'})
+    order = Order(listing=None, task=task, title=task.title, buyer=task.poster, seller=helper, amount=amount, currency=task.currency,
+                  funding=Order.DIRECT, practice=False, status=Order.AWAITING)
+    order.request_key = f'direct:{order.ref}'
+    order.save()
+    return order
+
+
 def pay_to(order: Order) -> dict:
     nums = seller_numbers(order.seller)
     return {'bkash': nums['bkash'], 'nagad': nums['nagad'], 'amount': str(order.amount), 'reference': order.ref}
@@ -229,6 +247,9 @@ def cancel(order: Order, buyer) -> Order:
             raise serializers.ValidationError({'detail': f'This order is {o.status}.'})
         o.status = Order.CANCELLED
         o.save(update_fields=['status', 'updated_at'])
+        if o.task_id:                                  # the poster picked the wrong helper: the task is open again
+            from apps.marketplace import tasks as task_rules
+            task_rules.reopen(o)
     return o
 
 
@@ -270,7 +291,7 @@ def remind_unclaimed(hours: int | None = None) -> int:
     cutoff = timezone.now() - timedelta(hours=hours)
     n = 0
     for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', reminded_at__isnull=True,
-                                        created_at__lt=cutoff).values_list('pk', flat=True)):
+                                        task__isnull=True, created_at__lt=cutoff).values_list('pk', flat=True)):
         with transaction.atomic():
             o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
             if o.status != Order.AWAITING or o.claimed_trx_id or o.reminded_at:
@@ -290,7 +311,8 @@ def expire_unclaimed(days: int | None = None) -> int:
         return 0
     cutoff = timezone.now() - timedelta(days=days)
     closed = 0
-    for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', created_at__lt=cutoff).values_list('pk', flat=True)):
+    for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', task__isnull=True,
+                                        created_at__lt=cutoff).values_list('pk', flat=True)):
         with transaction.atomic():
             o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
             if o.status != Order.AWAITING or o.claimed_trx_id:          # it changed since we looked
@@ -307,11 +329,21 @@ def states(seller, orders) -> dict[int, str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------- the sale
+def _evidence_phrase(evidence: str) -> str:
+    return {EVIDENCE_RECORD: ' (verified against the seller’s payment message)', EVIDENCE_CODE: ' (the buyer’s handover code was entered)'}.get(evidence, ' (confirmed by the seller)')
+
+
 def _complete(o: Order, evidence: str) -> None:
     """Caller holds the order lock and checked it is AWAITING. Marks it paid and the listing sold to this buyer, and tells both people."""
     o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
     o.save(update_fields=['status', 'paid_at', 'evidence', 'updated_at'])
     seller, buyer = o.seller, o.buyer
+    if o.task_id:
+        from apps.marketplace import tasks as task_rules
+        task_rules.finish(o)
+        notify(seller, buyer, 'task_done', task=o.task)
+        chat.direct_notice(buyer, seller, buyer, f'The task “{o.title}” was closed as done: {o.currency} {o.amount:,.2f}{_evidence_phrase(o.evidence)}.')
+        return
     if o.listing_id is None:
         return
     listing = Listing.objects.select_for_update().get(pk=o.listing_id)
@@ -325,8 +357,7 @@ def _complete(o: Order, evidence: str) -> None:
     # (a listing already sold to someone else keeps its buyer; the seller is still told that money arrived, and must refund it)
     notify(seller, buyer, 'payment_received', post=listing.post)
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
-    chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed'
-                                              f'{ {EVIDENCE_RECORD: " (verified against the seller’s payment message)", EVIDENCE_CODE: " (the buyer’s handover code was entered)"}.get(o.evidence, " (confirmed by the seller)") }.')
+    chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed{_evidence_phrase(o.evidence)}.')
     Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
 
 

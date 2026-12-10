@@ -215,6 +215,11 @@ class UserSearchView(ListWithContextMixin, generics.ListAPIView):
         q = (self.request.query_params.get('q') or '').strip()
         for token in q.split()[:4]:
             qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
+        p = self.request.query_params
+        if p.get('city'):                                  # people near you
+            qs = qs.filter(city=p['city'])
+        if p.get('available') in ('1', 'true'):           # ... who can take a task
+            qs = qs.filter(available_now=True)
         return qs.order_by('first_name', 'username')
 
     def build_list_context(self, items):

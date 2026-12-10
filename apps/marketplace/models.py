@@ -48,3 +48,49 @@ class Offer(models.Model):
             models.CheckConstraint(condition=Q(amount__gt=0), name='offer_amount_positive'),
         ]
         indexes = [models.Index(fields=['listing', '-id']), models.Index(fields=['buyer', '-id'])]
+
+
+class Task(models.Model):
+    """A short job someone near you needs done ("carry a sofa up two floors", "fix my router"), paid in BDT. The poster is the one who pays (the
+    buyer of the resulting order); helpers send a Bid; accepting one makes a direct Order (apps/fintech) closed with the poster's handover code.
+    open -> assigned (a bid was accepted) -> done (the order was settled);  open|assigned -> cancelled."""
+    OPEN, ASSIGNED, DONE, CANCELLED = 'open', 'assigned', 'done', 'cancelled'
+    STATUSES = [OPEN, ASSIGNED, DONE, CANCELLED]
+    MAX_OPEN_PER_POSTER = 10
+
+    poster = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='tasks_posted')
+    title = models.CharField(max_length=120)
+    details = models.CharField(max_length=2000, blank=True)
+    budget = models.DecimalField(max_digits=12, decimal_places=2)
+    currency = models.CharField(max_length=3, default='BDT')
+    city = models.CharField(max_length=30)                          # one of core.places.CITIES: who is told, and what "near me" shows
+    area = models.CharField(max_length=100, blank=True)
+    hours = models.PositiveSmallIntegerField(null=True, blank=True)  # roughly how long, 1-8
+    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=OPEN)
+    helper = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='tasks_taken')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-id']
+        indexes = [models.Index(fields=['status', 'city'])]
+
+
+class Bid(models.Model):
+    """A helper's offer to do a task for an amount (may differ from the budget). One per helper and task: bidding again changes it.
+    pending -> accepted | declined (by the poster) | withdrawn (by the helper) | closed (the task went to someone else or was cancelled)."""
+    PENDING, ACCEPTED, DECLINED, WITHDRAWN, CLOSED = 'pending', 'accepted', 'declined', 'withdrawn', 'closed'
+    STATUSES = [PENDING, ACCEPTED, DECLINED, WITHDRAWN, CLOSED]
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name='bids')
+    helper = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='task_bids')
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    message = models.CharField(max_length=300, blank=True)
+    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['amount', 'id']
+        constraints = [models.UniqueConstraint(fields=['task', 'helper'], name='one_bid_per_helper_and_task'),
+                       models.CheckConstraint(condition=Q(amount__gt=0), name='bid_amount_positive')]

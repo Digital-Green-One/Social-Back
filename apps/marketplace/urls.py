@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import task_api as t
 from . import views
 
 urlpatterns = [
@@ -10,4 +11,12 @@ urlpatterns = [
     path('offers/<int:pk>/', views.OfferDetailView.as_view()),
     path('stats/', views.SellerStatsView.as_view()),
     path('options/', views.OptionsView.as_view()),
+    path('tasks/', t.TaskListCreateView.as_view()),
+    path('tasks/<int:pk>/', t.TaskDetailView.as_view()),
+    path('tasks/<int:pk>/cancel/', t.TaskCancelView.as_view()),
+    path('tasks/<int:pk>/bids/', t.TaskBidView.as_view()),
+    path('tasks/<int:pk>/step-back/', t.TaskStepBackView.as_view()),
+    path('bids/<int:pk>/accept/', t.BidActionView.as_view(action='accept')),
+    path('bids/<int:pk>/decline/', t.BidActionView.as_view(action='decline')),
+    path('bids/<int:pk>/withdraw/', t.BidActionView.as_view(action='withdraw')),
 ]

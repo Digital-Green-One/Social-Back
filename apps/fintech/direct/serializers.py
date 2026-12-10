@@ -10,6 +10,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     """`context['states']` maps order id -> claim state (computed once for the whole list); `context['request']` says who is asking."""
     buyer = MiniUserSerializer(read_only=True)
     listing_id = serializers.SerializerMethodField()
+    task_id = serializers.IntegerField(read_only=True)
     trx_id = serializers.CharField(source='claimed_trx_id', read_only=True)
     claim_state = serializers.SerializerMethodField()
     pay_to = serializers.SerializerMethodField()
@@ -19,7 +20,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ['id', 'ref', 'listing_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
+        fields = ['id', 'ref', 'listing_id', 'task_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
                   'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
