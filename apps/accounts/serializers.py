@@ -44,7 +44,7 @@ class MeSerializer(MiniUserSerializer):
         model = User
         fields = MiniUserSerializer.Meta.fields + [
             'email', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
-            'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
+            'shop_hours', 'shop_areas', 'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
         ]
         read_only_fields = fields
 
@@ -69,7 +69,7 @@ class MeUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['first_name', 'last_name', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday',
-                  'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
+                  'shop_hours', 'shop_areas', 'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
 
     def validate_first_name(self, v):
         if not v.strip():
@@ -164,6 +164,6 @@ class ProfileSerializer(MiniUserSerializer):
     class Meta:
         model = User
         fields = MiniUserSerializer.Meta.fields + [
-            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined',
+            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined', 'shop_hours', 'shop_areas',
         ]
         read_only_fields = fields

@@ -12,7 +12,7 @@ from apps.accounts.serializers import MiniUserSerializer
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
 from apps.core.places import CITIES
-from apps.fintech.direct import dashboard
+from apps.fintech.direct import dashboard, trust
 from apps.fintech.direct.views import _ser as order_json
 from apps.fintech.models import Order
 from apps.reviews.services import rating_summary
@@ -118,7 +118,8 @@ def _task(request, pk):
 def _bid_row(b):
     s = rating_summary(b.helper)
     return {'id': b.pk, 'helper': MiniUserSerializer(b.helper).data, 'amount': str(b.amount), 'message': b.message, 'status': b.status,
-            'created_at': b.created_at, 'rating': {'average': s['average'], 'count': s['count']}, 'verified_sales': dashboard.verified_sales(b.helper)}
+            'created_at': b.created_at, 'rating': {'average': s['average'], 'count': s['count']}, 'verified_sales': dashboard.verified_sales(b.helper),
+            'trust_level': trust.trust(b.helper)['level']}
 
 
 class TaskDetailView(APIView):
