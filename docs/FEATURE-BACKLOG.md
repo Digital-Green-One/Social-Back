@@ -1,0 +1,21 @@
+# Feature backlog (no real money transfer)
+
+Real money transfer (a wallet, escrow, payouts) is deferred until a licensed partner is chosen (ADR 0020). Everything below keeps the broker model:
+Hubbly verifies and records, the people pay each other. One item = one commit with tests, in this order.
+
+| # | Item | Size | Builds on |
+|---|------|------|-----------|
+| 1 | **Close the loop after a deal**: prompt for a review right after a sale or job; two-way ratings (the poster/buyer gets a reputation too); reword the order-report reasons for jobs | M | reviews, ADR 0024 "next" |
+| 2 | **Saved searches with alerts** (listings and tasks) | S | notifications, city |
+| 3 | **Bangla / English toggle**, infrastructure only, English stays the default (every later feature adds strings) | M | web `lib/` |
+| 4 | **Delivery status and receipts**: courier name + tracking number, buyer "received", a receipt per verified deal, a monthly seller statement | S | orders, CSV export |
+| 5 | **Trust levels and the seller / helper shop page**: New, Trusted, Top (verified deals, ratings, reply time, few problems); shop tab with banner, hours, areas | M | verified_sales, profiles |
+| 6 | **More to spend credits on**: boost a task, featured shop | S | credits, boosts |
+| 7 | **Payment-request card in chat**, then **group bill splitting** (each pays the one who paid; their bKash message verifies it) | M | pay-from-chat, direct engine |
+| 8 | **Experts / remote work** type on tasks (city optional, longer jobs, skills) | M | tasks |
+
+Later, needs advice or an outside service: samity (savings circle) tracker and fundraisers (legal advice first); Android SMS forwarder, courier APIs,
+push notifications, Google sign-in, ID verification (outside services); wallet, escrow, payouts, bill pay (licensed partner).
+
+Not copied from CholoBD: a stored balance ("CholoPay", custodial), and dispatching a task "one by one" to online helpers (a broadcast to everyone
+available is simpler and enough at beta size).
