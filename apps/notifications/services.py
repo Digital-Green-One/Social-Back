@@ -7,7 +7,7 @@ from .models import Notification
 
 # Verbs where repeating the same event should not spam the recipient.
 DEDUPE = {'reaction', 'friend_request', 'friend_accept', 'group_join_request', 'group_approved', 'review', 'listing_sold', 'price_drop',
-          'chat_added', 'follow', 'offer_received', 'offer_accepted', 'offer_declined', 'sold_to_you', 'task_bid', 'task_bid_accepted'}
+          'chat_added', 'follow', 'offer_received', 'offer_accepted', 'offer_declined', 'sold_to_you', 'task_bid', 'task_bid_accepted', 'search_match'}
 
 
 def notify(recipient, actor, verb, post=None, comment=None, group=None, conversation=None, task=None):

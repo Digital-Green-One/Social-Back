@@ -28,6 +28,7 @@ from apps.posts.serializers import PostSerializer
 from apps.posts.views import save_media, serialize_post, validate_uploads
 
 from . import offers as offer_rules
+from . import searches as search_rules
 from .models import Listing, Offer
 from .offers import OfferSerializer
 from .serializers import ListingInputSerializer, ListingUpdateSerializer
@@ -93,7 +94,9 @@ class ListingListCreateView(APIView):
         Listing.objects.create(post=post, title=d['title'], price=d['price'], currency=d.get('currency', settings.DEFAULT_CURRENCY),
                                category=d['category'], condition=d['condition'], location=d['location'].strip(), city=d['city'])
         save_media(post, files, kinds)
-        check_post(post)
+        flagged = check_post(post)
+        if not flagged:                                  # a listing the spam filter flagged is not announced to people watching for one
+            search_rules.announce_listing(post)
         return Response(serialize_post(request, post.pk), status=201)
 
 

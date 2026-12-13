@@ -38,7 +38,10 @@ def create(poster, d: dict) -> Task:
         raise serializers.ValidationError({'detail': f'You already have {Task.MAX_OPEN_PER_POSTER} tasks open. Finish or cancel one first.'})
     task = Task.objects.create(poster=poster, title=d['title'].strip(), details=d.get('details', '').strip(), budget=d['budget'],
                                currency=settings.FINTECH_CURRENCY, city=d['city'], area=d.get('area', '').strip(), hours=d.get('hours'))
-    notify_many(alert_targets(task), poster, 'task_nearby', task=task)
+    nearby = alert_targets(task)
+    notify_many(nearby, poster, 'task_nearby', task=task)
+    from . import searches
+    searches.announce_task(task, skip=nearby)
     return task
 
 

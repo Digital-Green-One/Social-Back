@@ -94,3 +94,23 @@ class Bid(models.Model):
         ordering = ['amount', 'id']
         constraints = [models.UniqueConstraint(fields=['task', 'helper'], name='one_bid_per_helper_and_task'),
                        models.CheckConstraint(condition=Q(amount__gt=0), name='bid_amount_positive')]
+
+
+class SavedSearch(models.Model):
+    """"Tell me when something like this appears": a listing or task that is posted later and matches is announced to the owner (one
+    notification per item, however many of their searches match). Empty fields match anything; at least one must be set."""
+    LISTING, TASK = 'listing', 'task'
+    MAX_PER_USER = 10
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='saved_searches')
+    kind = models.CharField(max_length=10, choices=[(LISTING, LISTING), (TASK, TASK)])
+    q = models.CharField(max_length=100, blank=True)               # every word (up to four) must appear in the title or text
+    category = models.CharField(max_length=30, blank=True)         # listings only
+    city = models.CharField(max_length=30, blank=True)
+    min_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)    # a listing's price, or a task's budget
+    max_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        indexes = [models.Index(fields=['kind', 'city'])]

@@ -6,7 +6,7 @@ Hubbly verifies and records, the people pay each other. One item = one commit wi
 | # | Item | Size | Builds on |
 |---|------|------|-----------|
 | 1 | ~~**Close the loop after a deal**~~ **done**: both people get a "leave a review" notice when a sale or job settles (opens the other person's Reviews tab); either side of a deal can review the other, with no chat needed, marked "Verified deal"; order-report reasons are worded for jobs | M | reviews, ADR 0024 "next" |
-| 2 | **Saved searches with alerts** (listings and tasks) | S | notifications, city |
+| 2 | ~~**Saved searches with alerts**~~ **done**: "Alert me" on the Marketplace and Tasks filters, up to 10 alerts per person, one notice per matching new listing or task (none if the spam filter flagged it, none twice for a nearby helper), managed on `/marketplace/alerts` | S | notifications, city |
 | 3 | **Bangla / English toggle**, infrastructure only, English stays the default (every later feature adds strings) | M | web `lib/` |
 | 4 | **Delivery status and receipts**: courier name + tracking number, buyer "received", a receipt per verified deal, a monthly seller statement | S | orders, CSV export |
 | 5 | **Trust levels and the seller / helper shop page**: New, Trusted, Top (verified deals, ratings, reply time, few problems); shop tab with banner, hours, areas | M | verified_sales, profiles |

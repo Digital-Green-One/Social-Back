@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import search_api as sa
 from . import task_api as t
 from . import views
 
@@ -11,6 +12,8 @@ urlpatterns = [
     path('offers/<int:pk>/', views.OfferDetailView.as_view()),
     path('stats/', views.SellerStatsView.as_view()),
     path('options/', views.OptionsView.as_view()),
+    path('searches/', sa.SavedSearchListView.as_view()),
+    path('searches/<int:pk>/', sa.SavedSearchDetailView.as_view()),
     path('tasks/', t.TaskListCreateView.as_view()),
     path('tasks/<int:pk>/', t.TaskDetailView.as_view()),
     path('tasks/<int:pk>/cancel/', t.TaskCancelView.as_view()),
