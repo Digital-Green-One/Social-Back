@@ -143,6 +143,9 @@ class Order(models.Model):
     claimed_phone = models.CharField(max_length=11, blank=True)
     claim_changes = models.PositiveSmallIntegerField(default=0)
     evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | HANDOVER_CODE | SELLER_CONFIRMED
+    courier = models.CharField(max_length=40, blank=True)          # direct sales: how it was sent (the seller's word)
+    tracking_id = models.CharField(max_length=40, blank=True)
+    received_at = models.DateTimeField(null=True, blank=True)       # direct sales: when the buyer said it arrived
     code_tries = models.PositiveSmallIntegerField(default=0)       # wrong handover codes the seller has typed (locked at MAX_CODE_TRIES)
     paid_at = models.DateTimeField(null=True, blank=True)
     reminded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the buyer was nudged to finish paying (once)

@@ -12,8 +12,8 @@ from apps.marketplace.views import listing_posts
 from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
-from . import claims, dashboard, engine, keys, reports, sales
-from .serializers import ClaimInput, HandoverInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+from . import claims, dashboard, delivery, engine, keys, receipts, reports, sales
+from .serializers import ClaimInput, HandoverInput, ShipInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
 def _ser(request, orders, many=False):
@@ -123,6 +123,36 @@ class HandoverView(APIView):
         ser.is_valid(raise_exception=True)
         o = sales.confirm_with_code(_order_for(request, pk), request.user, ser.validated_data['code'])
         return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class ShipView(APIView):
+    """The seller records that a settled sale was sent (courier and tracking number are optional)."""
+
+    def post(self, request, pk):
+        ser = ShipInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        o = delivery.ship(_order_for(request, pk), request.user, ser.validated_data['courier'], ser.validated_data['tracking_id'])
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class ReceiveView(APIView):
+    def post(self, request, pk):
+        o = delivery.receive(_order_for(request, pk), request.user)
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class ReceiptView(APIView):
+    """A receipt for a completed deal, for either person on it."""
+
+    def get(self, request, pk):
+        return Response(receipts.receipt(_order_for(request, pk)))
+
+
+class StatementView(APIView):
+    """The seller's settled direct sales in a month, with totals (`?month=2026-12`; this month by default)."""
+
+    def get(self, request):
+        return Response(receipts.statement(request.user, request.query_params.get('month')))
 
 
 class RefundView(APIView):

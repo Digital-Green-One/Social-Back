@@ -36,6 +36,8 @@ class Notification(models.Model):
         'fin_refunded': 'cancelled or refunded a practice order',
         'fin_disputed': 'opened a dispute on a practice order',
         'search_match': 'posted something that matches your saved search',
+        'order_shipped': 'sent your order',
+        'order_received': 'confirmed they received the order',
         'review_invite': 'completed a deal with you: leave a review',
         'task_nearby': 'posted a task near you',
         'task_bid': 'offered to do your task',

@@ -21,7 +21,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ['id', 'ref', 'listing_id', 'task_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
-                  'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
+                  'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
     def get_listing_id(self, o):
@@ -46,6 +46,9 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
                 'handover': waiting and uid == o.seller_id and o.code_tries < sales.MAX_CODE_TRIES,
                 'refund': o.status == Order.PAID and uid == o.seller_id,
+                'ship': o.status == Order.PAID and uid == o.seller_id and not o.task_id and not o.received_at,
+                'receive': o.status == Order.PAID and uid == o.buyer_id and not o.task_id and not o.received_at,
+                'receipt': o.status in (Order.PAID, Order.REFUNDED),
                 'report': o.status in (Order.PAID, Order.REFUNDED) or (o.status == Order.AWAITING and bool(o.claimed_trx_id))}
 
 
@@ -61,6 +64,11 @@ class ClaimInput(serializers.Serializer):
 
 class HandoverInput(serializers.Serializer):
     code = serializers.CharField(max_length=12)
+
+
+class ShipInput(serializers.Serializer):
+    courier = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+    tracking_id = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
 
 
 class SmsInput(serializers.Serializer):
