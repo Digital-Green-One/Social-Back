@@ -51,10 +51,10 @@ class MyReviewView(APIView):
         s.is_valid(raise_exception=True)
         d = s.validated_data
         listing = None
-        if d['listing_id'] is not None:  # must be one of THIS seller's listings
-            listing = Post.objects.filter(pk=d['listing_id'], author=seller, kind=Post.LISTING).first()
+        if d['listing_id'] is not None:  # must be a listing by one of the two people
+            listing = Post.objects.filter(pk=d['listing_id'], author__in=[seller, request.user], kind=Post.LISTING).first()
             if listing is None:
-                raise serializers.ValidationError({'listing_id': ['That is not a listing by this seller.']})
+                raise serializers.ValidationError({'listing_id': ['That is not a listing by either of you.']})
         review, created = Review.objects.update_or_create(
             reviewer=request.user, seller=seller,
             defaults={'rating': d['rating'], 'comment': d['comment'].strip(), 'listing': listing})

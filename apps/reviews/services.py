@@ -5,7 +5,7 @@ from apps.marketplace.models import Listing
 
 from .models import Review
 
-NOT_ELIGIBLE = 'You can review a seller after you have exchanged messages with them.'
+NOT_ELIGIBLE = 'You can review someone after you have exchanged messages with them or completed a deal.'
 
 
 def _paid_orders():
@@ -20,10 +20,17 @@ def bought_from(reviewer, seller):
             or _paid_orders().filter(seller=seller, buyer=reviewer).exists())
 
 
+def settled_deal(a, b):
+    """Did these two complete a deal, in either direction? Both sides of a deal may review each other (a buyer or a task poster has a reputation too)."""
+    return bought_from(a, b) or bought_from(b, a)
+
+
 def with_verified(qs):
-    """Annotate reviews with `verified`: the reviewer is the confirmed buyer of one of the seller's listings (one query)."""
+    """Annotate reviews with `verified`: the two people completed a deal, in either direction (one query)."""
     return qs.annotate(verified=Exists(Listing.objects.filter(post__author=OuterRef('seller'), sold_to=OuterRef('reviewer')))
-                       | Exists(_paid_orders().filter(seller=OuterRef('seller'), buyer=OuterRef('reviewer'))))
+                       | Exists(Listing.objects.filter(post__author=OuterRef('reviewer'), sold_to=OuterRef('seller')))
+                       | Exists(_paid_orders().filter(seller=OuterRef('seller'), buyer=OuterRef('reviewer')))
+                       | Exists(_paid_orders().filter(seller=OuterRef('reviewer'), buyer=OuterRef('seller'))))
 
 
 def has_dealt_with(reviewer, seller):
@@ -34,7 +41,7 @@ def has_dealt_with(reviewer, seller):
     cannot review: it would take a reply from the seller. (Not proof of a sale, but it removes the cheapest attack. See
     docs/adr/0004-verified-interaction-reviews.md.)
     """
-    if bought_from(reviewer, seller):
+    if settled_deal(reviewer, seller):
         return True
     key = '-'.join(map(str, sorted([reviewer.pk, seller.pk])))
     conv = Conversation.objects.filter(pair_key=key).values_list('pk', flat=True).first()

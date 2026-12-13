@@ -333,6 +333,12 @@ def _evidence_phrase(evidence: str) -> str:
     return {EVIDENCE_RECORD: ' (verified against the seller’s payment message)', EVIDENCE_CODE: ' (the buyer’s handover code was entered)'}.get(evidence, ' (confirmed by the seller)')
 
 
+def _invite_reviews(o: Order) -> None:
+    """A real deal just settled: each person is asked to review the other (the notice opens the other person's Reviews tab)."""
+    notify(o.buyer, o.seller, 'review_invite')
+    notify(o.seller, o.buyer, 'review_invite')
+
+
 def _complete(o: Order, evidence: str) -> None:
     """Caller holds the order lock and checked it is AWAITING. Marks it paid and the listing sold to this buyer, and tells both people."""
     o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
@@ -342,6 +348,7 @@ def _complete(o: Order, evidence: str) -> None:
         from apps.marketplace import tasks as task_rules
         task_rules.finish(o)
         notify(seller, buyer, 'task_done', task=o.task)
+        _invite_reviews(o)
         chat.direct_notice(buyer, seller, buyer, f'The task “{o.title}” was closed as done: {o.currency} {o.amount:,.2f}{_evidence_phrase(o.evidence)}.')
         return
     if o.listing_id is None:
@@ -357,6 +364,7 @@ def _complete(o: Order, evidence: str) -> None:
     # (a listing already sold to someone else keeps its buyer; the seller is still told that money arrived, and must refund it)
     notify(seller, buyer, 'payment_received', post=listing.post)
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
+    _invite_reviews(o)
     chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed{_evidence_phrase(o.evidence)}.')
     Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
 

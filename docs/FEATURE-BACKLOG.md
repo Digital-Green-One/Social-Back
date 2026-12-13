@@ -5,7 +5,7 @@ Hubbly verifies and records, the people pay each other. One item = one commit wi
 
 | # | Item | Size | Builds on |
 |---|------|------|-----------|
-| 1 | **Close the loop after a deal**: prompt for a review right after a sale or job; two-way ratings (the poster/buyer gets a reputation too); reword the order-report reasons for jobs | M | reviews, ADR 0024 "next" |
+| 1 | ~~**Close the loop after a deal**~~ **done**: both people get a "leave a review" notice when a sale or job settles (opens the other person's Reviews tab); either side of a deal can review the other, with no chat needed, marked "Verified deal"; order-report reasons are worded for jobs | M | reviews, ADR 0024 "next" |
 | 2 | **Saved searches with alerts** (listings and tasks) | S | notifications, city |
 | 3 | **Bangla / English toggle**, infrastructure only, English stays the default (every later feature adds strings) | M | web `lib/` |
 | 4 | **Delivery status and receipts**: courier name + tracking number, buyer "received", a receipt per verified deal, a monthly seller statement | S | orders, CSV export |
