@@ -65,9 +65,17 @@ class Notification(models.Model):
 
     @property
     def message(self):
-        text = f'{self.actor.full_name} {self.VERBS[self.verb]}'
-        # "Alice started a call in Gadget Talk": the verb alone would not say where.
+        return self.message_for('en')
+
+    def message_for(self, language='en'):
+        """The sentence in the reader's language (English unless it is Bangla)."""
+        place = ''
         if self.verb in ('group_call', 'chat_added'):
             place = self.group.name if self.group_id else self.conversation.name if self.conversation_id else ''
-            return f'{text} {place}'.rstrip()
-        return text
+        if language == 'bn':
+            from .bn import BN_VERBS
+            if self.verb in BN_VERBS:
+                return f'{self.actor.full_name} {BN_VERBS[self.verb].format(place=place)}'.rstrip()
+        text = f'{self.actor.full_name} {self.VERBS[self.verb]}'
+        # "Alice started a call in Gadget Talk": the verb alone would not say where.
+        return f'{text} {place}'.rstrip() if self.verb in ('group_call', 'chat_added') else text

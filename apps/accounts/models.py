@@ -11,6 +11,8 @@ class User(AbstractUser):
     cover = models.ImageField(upload_to=UploadTo('covers'), null=True, blank=True)
     bio = models.CharField(max_length=300, blank=True)
     location = models.CharField(max_length=100, blank=True)
+    EN, BN = 'en', 'bn'
+    language = models.CharField(max_length=2, choices=[(EN, 'English'), (BN, 'বাংলা')], default=EN)   # the language of the app and of notifications
     available_now = models.BooleanField(default=False)               # "I can take a task today": the people told about new tasks in their city
     city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES: what "near me" uses
     workplace = models.CharField(max_length=100, blank=True)

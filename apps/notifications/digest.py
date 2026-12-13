@@ -62,7 +62,7 @@ def compose(user, notes, senders):
     for s in senders:
         name = f"{s['sender__first_name']} {s['sender__last_name']}".strip() or s['sender__username']
         lines.append(f'{name} sent you {s["n"]} message{"s" if s["n"] != 1 else ""}')
-    lines += [n.message for n in notes]
+    lines += [n.message_for(user.language) for n in notes]
     shown = lines[:MAX_LINES]
     more = len(lines) - len(shown)
     where = '/messages' if msg_total and not notes else '/notifications'
