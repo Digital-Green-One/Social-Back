@@ -15,7 +15,6 @@ class User(AbstractUser):
     language = models.CharField(max_length=2, choices=[(EN, 'English'), (BN, 'বাংলা')], default=EN)   # the language of the app and of notifications
     available_now = models.BooleanField(default=False)               # "I can take a task today": the people told about new tasks in their city
     city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES: what "near me" uses
-    skills = models.CharField(max_length=200, blank=True)          # what they can do, up to 5 tags (apps/core/skills): told about remote jobs that need them
     shop_hours = models.CharField(max_length=100, blank=True)      # shop page: "Sat-Thu 10am-8pm"
     shop_areas = models.CharField(max_length=150, blank=True)      # shop page: where they deliver or work, in their own words
     workplace = models.CharField(max_length=100, blank=True)

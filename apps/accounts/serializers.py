@@ -5,7 +5,6 @@ from rest_framework import serializers
 
 from apps.core.fields import RelativeImageField
 from apps.core.places import CITIES
-from apps.core.skills import clean_skills
 from apps.core.uploads import sanitize_image, validate_image_file
 
 from .models import User
@@ -45,7 +44,7 @@ class MeSerializer(MiniUserSerializer):
         model = User
         fields = MiniUserSerializer.Meta.fields + [
             'email', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
-            'shop_hours', 'shop_areas', 'skills', 'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
+            'shop_hours', 'shop_areas', 'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
         ]
         read_only_fields = fields
 
@@ -70,10 +69,7 @@ class MeUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['first_name', 'last_name', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday',
-                  'shop_hours', 'shop_areas', 'skills', 'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
-
-    def validate_skills(self, v):
-        return clean_skills(v)
+                  'shop_hours', 'shop_areas', 'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
 
     def validate_first_name(self, v):
         if not v.strip():
@@ -168,6 +164,6 @@ class ProfileSerializer(MiniUserSerializer):
     class Meta:
         model = User
         fields = MiniUserSerializer.Meta.fields + [
-            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined', 'shop_hours', 'shop_areas', 'skills',
+            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined', 'shop_hours', 'shop_areas',
         ]
         read_only_fields = fields
