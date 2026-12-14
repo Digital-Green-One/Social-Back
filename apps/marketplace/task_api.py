@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
@@ -53,12 +54,16 @@ class TaskSerializer(serializers.ModelSerializer):
     you = serializers.SerializerMethodField()
     my_bid = serializers.SerializerMethodField()
     poster_rating = serializers.SerializerMethodField()
+    boosted = serializers.SerializerMethodField()
 
     class Meta:
         model = Task
         fields = ['id', 'title', 'details', 'budget', 'currency', 'city', 'area', 'hours', 'status', 'poster', 'helper', 'bids_count', 'you', 'my_bid',
-                  'poster_rating', 'created_at']
+                  'poster_rating', 'boosted', 'created_at']
         read_only_fields = fields
+
+    def get_boosted(self, t):
+        return bool(t.boosted_until and t.boosted_until > timezone.now() and t.status == Task.OPEN)
 
     def get_bids_count(self, t):
         n = getattr(t, 'pending_bids', None)

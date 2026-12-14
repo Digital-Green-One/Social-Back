@@ -131,6 +131,47 @@ class BoostView(APIView):
         return Response({'boost': s.BoostSerializer(boost).data, 'balance': ledger.balance(request.user), **services.boost_status(listing)}, status=201)
 
 
+class TaskBoostView(APIView):
+    """GET: can I boost this task and what would it cost; POST: boost it. Only the poster."""
+
+    def _task(self, request, pk):
+        from apps.marketplace import tasks as task_rules
+        t = get_object_or_404(task_rules.visible(request.user), pk=pk)
+        if t.poster_id != request.user.pk:
+            raise PermissionDenied('Only the person who posted this task can boost it.')
+        return t
+
+    def get(self, request, pk):
+        t = self._task(request, pk)
+        if not services.enabled():
+            return Response({'enabled': False})
+        return Response({'enabled': True, 'balance': ledger.balance(request.user), **_config(), **services.task_boost_status(t), 'can_boost': t.status == 'open'})
+
+    def post(self, request, pk):
+        t = self._task(request, pk)
+        ser = s.BoostInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        t = services.buy_task_boost(request.user, t, ser.validated_data['days'], ser.validated_data['request_id'])
+        return Response({'balance': ledger.balance(request.user), **services.task_boost_status(t)}, status=201)
+
+
+class SponsoredTasksView(APIView):
+    """A few open tasks people paid to boost, picked at random (`?city=` narrows it), built from the usual task visibility rules."""
+
+    def get(self, request):
+        from apps.marketplace import tasks as task_rules
+        from apps.marketplace.task_api import TaskSerializer, _my_bids, _with_context
+        if not services.enabled():
+            return Response({'results': []})
+        qs = task_rules.visible(request.user).filter(status='open', boosted_until__gt=timezone.now())
+        if request.query_params.get('city'):
+            qs = qs.filter(city=request.query_params['city'])
+        ids = list(qs.order_by().values_list('pk', flat=True)[:200])
+        picked = random.sample(ids, min(settings.SPONSORED_COUNT, len(ids)))
+        rows = list(_with_context(request, task_rules.visible(request.user).filter(pk__in=picked)))
+        return Response({'results': TaskSerializer(rows, many=True, context={'request': request, 'my_bids': _my_bids(request, rows)}).data})
+
+
 class SponsoredView(APIView):
     """A few listings that people paid to feature, picked at random from those running now. Built from the same visibility rules as
     every listing list (blocks, moderation), in a constant number of queries. Always labelled "Sponsored" by the page."""

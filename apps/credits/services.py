@@ -419,6 +419,45 @@ def refresh_refund(topup: TopUp) -> TopUp:
 
 
 # ---------------------------------------------------------------------------------------------------------------- boost
+def task_boost_status(task) -> dict:
+    live = bool(task.boosted_until and task.boosted_until > timezone.now())
+    return {'active': live, 'ends_at': task.boosted_until if live else None}
+
+
+def buy_task_boost(user, task, days, request_id):
+    """Spend credit to show an open task in the Boosted strip for `days` (the same prices as a listing). Same request id, charged once."""
+    from apps.marketplace.models import Task
+    require_enabled()
+    if task.poster_id != user.pk:
+        raise PermissionDenied('Only the person who posted this task can boost it.')
+    if not isinstance(request_id, str) or not REQUEST_ID.match(request_id):
+        raise serializers.ValidationError({'request_id': ['A request id of 8-40 letters, numbers, - or _ is required.']})
+    ref = f'taskboost:{user.pk}:{request_id}'
+    if CreditEntry.objects.filter(ref=ref).exists():
+        return Task.objects.get(pk=task.pk)
+    try:
+        days = int(days)
+    except (TypeError, ValueError):
+        days = 0
+    cost = prices().get(days)
+    if cost is None:
+        raise serializers.ValidationError({'days': [f'Choose one of: {", ".join(str(d) for d in sorted(prices()))} days.']})
+    with transaction.atomic():
+        t = Task.objects.select_for_update().get(pk=task.pk)
+        if t.status != Task.OPEN:
+            raise serializers.ValidationError({'detail': 'Only a task that is still open can be boosted.'})
+        now = timezone.now()
+        start = t.boosted_until if t.boosted_until and t.boosted_until > now else now
+        ends = start + timedelta(days=days)
+        if ends - now > timedelta(days=settings.BOOST_MAX_AHEAD_DAYS):
+            raise serializers.ValidationError({'detail': f'A task can be boosted at most {settings.BOOST_MAX_AHEAD_DAYS} days ahead.'})
+        entry, created = ledger.post(user, -cost, CreditEntry.SPEND, ref, note=f'Boost task {t.pk} for {days} day{"s" if days != 1 else ""}')
+        if created:
+            t.boosted_until = ends
+            t.save(update_fields=['boosted_until'])
+        return t
+
+
 def boost_status(listing: Listing) -> dict:
     now = timezone.now()
     active = listing.boosts.filter(ends_at__gt=now).order_by('-ends_at').first()

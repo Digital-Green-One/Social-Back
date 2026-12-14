@@ -68,6 +68,7 @@ class Task(models.Model):
     hours = models.PositiveSmallIntegerField(null=True, blank=True)  # roughly how long, 1-8
     status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=OPEN)
     helper = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='tasks_taken')
+    boosted_until = models.DateTimeField(null=True, blank=True)    # credit was spent to show it in the Boosted strip until then (apps/credits)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

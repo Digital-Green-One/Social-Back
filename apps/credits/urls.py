@@ -13,6 +13,8 @@ urlpatterns = [
     path('webhooks/<str:provider>/', v.gateway_ipn),
     path('listings/<int:post_id>/boost/', v.BoostView.as_view()),
     path('sponsored/', v.SponsoredView.as_view()),
+    path('tasks/sponsored/', v.SponsoredTasksView.as_view()),
+    path('tasks/<int:pk>/boost/', v.TaskBoostView.as_view()),
     path('admin/summary/', v.StaffSummaryView.as_view()),
     path('admin/topups/', v.StaffTopUpsView.as_view()),
     path('admin/topups/<int:pk>/confirm/', v.StaffTopUpConfirmView.as_view()),
