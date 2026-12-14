@@ -35,6 +35,13 @@ class PaymentRequestInput(serializers.Serializer):
     payer_id = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 
+class SplitBillInput(serializers.Serializer):
+    total = serializers.DecimalField(max_digits=12, decimal_places=2)
+    note = serializers.CharField(max_length=80, required=False, allow_blank=True, default='')
+    payer_ids = serializers.ListField(child=serializers.IntegerField(), required=False, default=list, max_length=50)
+    include_me = serializers.BooleanField(required=False, default=True)
+
+
 class MessageInputSerializer(serializers.Serializer):
     content = serializers.CharField(max_length=3000)
     post_id = serializers.IntegerField(required=False, allow_null=True, default=None)

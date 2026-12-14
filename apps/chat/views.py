@@ -224,6 +224,20 @@ class PaymentRequestView(APIView):
         return Response(payments.request_from_chat(part, d['payer_id'], d['amount'], d['note']), status=201)
 
 
+class SplitBillView(APIView):
+    """I paid a bill: ask everyone else in the chat (or the people I name) for an equal share. One card and one order each, all or nothing."""
+    throttle_classes = [WriteThrottle]
+
+    def post(self, request, pk):
+        from . import payments
+        from .serializers import SplitBillInput
+        part = conversation_for(request.user, pk)
+        s = SplitBillInput(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        return Response({'cards': payments.split_bill(part, d['total'], d['note'], d['payer_ids'], d['include_me'])}, status=201)
+
+
 class MarkReadView(APIView):
     def post(self, request, pk):
         conversation_for(request.user, pk)

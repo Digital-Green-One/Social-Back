@@ -45,3 +45,48 @@ def request_from_chat(part, payer_id, amount, note):
         data = _card(conv, requester, order, card_text(requester, payer, order))
         notify(payer, requester, 'payment_request')
     return data
+
+
+def shares(total, people: int, requester_pays: bool):
+    """Split `total` into `people` shares in whole cents: nobody is asked for a fraction of a cent and the shares add up to the total.
+    Returns (requester's own share or None, [each payer's share]). The leftover cents go to the payers, one cent each, in order."""
+    from decimal import Decimal
+    cents = int((Decimal(total) * 100).to_integral_value())
+    n = people + (1 if requester_pays else 0)
+    base, extra = divmod(cents, n)
+    mine = base if requester_pays else None
+    each = [base + (1 if i < extra else 0) for i in range(people)]
+    return (Decimal(mine) / 100 if mine is not None else None), [Decimal(c) / 100 for c in each]
+
+
+def split_bill(part, total, note, payer_ids, include_me):
+    """`part`'s member paid a bill of `total`; ask each of `payer_ids` (default: everyone else in the chat) for an equal share. `include_me` counts the
+    requester as one of the people sharing it. One card and one order per person, all or nothing. Returns the cards as JSON."""
+    from decimal import Decimal
+    from apps.fintech.direct import sales
+    conv, requester = part.conversation, part.user
+    members = {p.user_id: p.user for p in Participant.objects.filter(conversation=conv).select_related('user').order_by('joined_at', 'pk')}
+    members.pop(requester.pk, None)
+    if payer_ids:
+        missing = [i for i in payer_ids if i not in members]
+        if missing:
+            raise serializers.ValidationError({'payer_ids': ['Everyone you split with must be in this chat.']})
+        payers = [members[i] for i in dict.fromkeys(payer_ids)]
+    else:
+        payers = list(members.values())
+    if not payers:
+        raise serializers.ValidationError({'detail': 'There is nobody to split it with.'})
+    total = Decimal(total)
+    if total <= 0 or total > sales.MAX_REQUEST:
+        raise serializers.ValidationError({'total': [f'The bill must be more than zero and at most {sales.MAX_REQUEST:,.0f}.']})
+    _, each = shares(total, len(payers), include_me)
+    if min(each) <= 0:
+        raise serializers.ValidationError({'total': ['That is too little to split between this many people.']})
+    label = (note or '').strip()[:80] or 'Shared bill'
+    out = []
+    with transaction.atomic():
+        for payer, share in zip(payers, each):
+            order = sales.request_payment(requester, payer, share, f'{label} (your share of {total:,.2f})')
+            out.append(_card(conv, requester, order, card_text(requester, payer, order)))
+            notify(payer, requester, 'payment_request')
+    return out
