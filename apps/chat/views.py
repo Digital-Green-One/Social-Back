@@ -238,6 +238,18 @@ class SplitBillView(APIView):
         return Response({'cards': payments.split_bill(part, d['total'], d['note'], d['payer_ids'], d['include_me'], d['amounts'])}, status=201)
 
 
+class BillView(APIView):
+    """Who has paid a split bill: a summary for anyone in the chat the bill was split in."""
+
+    def get(self, request, pk, bill):
+        from . import payments
+        part = conversation_for(request.user, pk)
+        data = payments.bill_summary(part.conversation, bill)
+        if data is None:
+            return Response({'detail': 'No such bill in this chat.'}, status=404)
+        return Response(data)
+
+
 class MarkReadView(APIView):
     def post(self, request, pk):
         conversation_for(request.user, pk)

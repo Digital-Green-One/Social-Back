@@ -21,7 +21,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ['id', 'ref', 'kind', 'listing_id', 'task_id', 'title', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
+        fields = ['id', 'ref', 'kind', 'bill', 'listing_id', 'task_id', 'title', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
                   'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 

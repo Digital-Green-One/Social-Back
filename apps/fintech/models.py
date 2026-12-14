@@ -126,6 +126,7 @@ class Order(models.Model):
     task = models.ForeignKey('marketplace.Task', null=True, blank=True, on_delete=models.SET_NULL, related_name='orders')   # a job instead of a listing
     title = models.CharField(max_length=120)                      # kept if the listing is later deleted
     kind = models.CharField(max_length=8, default='sale')         # sale (a listing or a task) | request (one person asked another to pay, in a chat)
+    bill = models.CharField(max_length=12, blank=True, db_index=True)   # requests made by one "split a bill" share this, so the chat can show who has paid
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
     amount = models.DecimalField(max_digits=14, decimal_places=2)

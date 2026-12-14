@@ -84,3 +84,38 @@ class UnequalSplitTests(Base):
                      {'amounts': {str(self.bob.pk): '10', str(self.cat.pk): '-5'}}, {}):
             self.assertEqual(self.split(body).status_code, 400, body)
         self.assertFalse(Order.objects.filter(kind='request').exists())
+
+
+@override_settings(**ON)
+class BillViewTests(Base):
+    def setUp(self):
+        self.amy, self.bob, self.cat, self.dan = (self.make_user(n) for n in ('amy', 'bob', 'cat', 'dan'))
+        self.ca, self.cb, self.cd = self.client_for(self.amy), self.client_for(self.bob), self.client_for(self.dan)
+        self.g = self.ca.post('/api/chat/groups/', {'name': 'Dinner', 'user_ids': [self.bob.pk, self.cat.pk]}, format='json').data['id']
+        self.cards = self.ca.post(f'/api/chat/conversations/{self.g}/split-bill/', {'total': '900', 'note': 'Dinner'}, format='json').data['cards']
+        self.bill = Order.objects.filter(kind='request').first().bill
+
+    def get(self, client, bill=None, g=None):
+        return client.get(f'/api/chat/conversations/{g or self.g}/bills/{bill or self.bill}/')
+
+    def test_every_share_of_one_split_carries_the_same_bill_and_a_one_off_request_has_none(self):
+        self.assertEqual(len({o.bill for o in Order.objects.filter(kind='request')}), 1)
+        self.assertTrue(self.bill)
+        self.ca.post(f'/api/chat/conversations/{self.g}/payment-request/', {'amount': '50', 'payer_id': self.bob.pk}, format='json')
+        self.assertEqual(Order.objects.filter(kind='request', bill='').count(), 1)
+
+    def test_members_see_who_has_paid_and_the_totals_move_when_someone_pays(self):
+        r = self.get(self.cb)
+        self.assertEqual((r.status_code, r.data['asked'], r.data['collected'], r.data['paid_count'], r.data['count']), (200, '600.00', '0.00', 0, 2), r.content)
+        self.assertEqual({p['user']['username']: p['status'] for p in r.data['people']}, {'bob': 'awaiting', 'cat': 'awaiting'})
+        o = Order.objects.get(kind='request', buyer=self.bob)
+        Order.objects.filter(pk=o.pk).update(status=Order.PAID)
+        r = self.get(self.ca).data
+        self.assertEqual((r['collected'], r['paid_count']), ('300.00', 1))
+        self.assertEqual(r['title'], 'Dinner')
+
+    def test_only_people_in_that_chat_and_only_that_chats_bills(self):
+        self.assertEqual(self.get(self.cd).status_code, 404)                   # dan is not in the chat
+        other = self.ca.post('/api/chat/groups/', {'name': 'Other', 'user_ids': [self.bob.pk]}, format='json').data['id']
+        self.assertEqual(self.get(self.ca, g=other).status_code, 404)           # the bill belongs to the first chat
+        self.assertEqual(self.get(self.ca, bill='nope').status_code, 404)
