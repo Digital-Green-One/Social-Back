@@ -13,6 +13,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from apps.accounts.models import User
 from apps.chat import services as chat
+from apps.core.skills import clean_skills, tags  # noqa: F401  (clean_skills is used by the task API)
 from apps.friends.services import is_blocked_between
 from apps.notifications.services import notify, notify_many
 
@@ -26,29 +27,15 @@ def _lock(task_id: int) -> Task:
     return Task.objects.select_for_update().select_related('poster', 'helper').get(pk=task_id)
 
 
-MAX_SKILLS, MAX_SKILL_LEN = 5, 24
-
-
-def clean_skills(raw: str) -> str:
-    """"Logo Design, figma ,, FIGMA" -> "logo design,figma": lower case, trimmed, no repeats, at most five short tags."""
-    seen: list[str] = []
-    for part in (raw or '').replace('\n', ',').split(','):
-        tag = ' '.join(part.lower().split())
-        if not tag:
-            continue
-        if len(tag) > MAX_SKILL_LEN:
-            raise serializers.ValidationError(f'Each skill must be {MAX_SKILL_LEN} letters or fewer.')
-        if tag not in seen:
-            seen.append(tag)
-    if len(seen) > MAX_SKILLS:
-        raise serializers.ValidationError(f'Name at most {MAX_SKILLS} skills.')
-    return ','.join(seen)
-
-
 def alert_targets(task: Task) -> list[int]:
-    if not task.city:                                # remote work with no city: nobody is "nearby"; saved searches still find it
-        return []
-    return list(User.objects.filter(is_active=True, available_now=True, city=task.city).exclude(pk=task.poster_id)
+    """Available helpers to tell: those in the task's city (if it has one), and, for a task that names skills, those anywhere who list one of them."""
+    who = Q(pk__in=[])
+    if task.city:
+        who |= Q(city=task.city)
+    if task.remote:
+        for tag in tags(task.skills):
+            who |= Q(skills__icontains=tag)
+    return list(User.objects.filter(is_active=True, available_now=True).filter(who).exclude(pk=task.poster_id)
                 .values_list('pk', flat=True)[:MAX_ALERTS])
 
 
