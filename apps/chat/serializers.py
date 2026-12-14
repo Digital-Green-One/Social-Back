@@ -36,23 +36,10 @@ class PaymentRequestInput(serializers.Serializer):
 
 
 class SplitBillInput(serializers.Serializer):
-    """Either `total` (an equal split) or `amounts` {user id: that person's share} (an unequal split, where the total is not needed)."""
-    total = serializers.DecimalField(max_digits=12, decimal_places=2, required=False, allow_null=True, default=None)
-    amounts = serializers.DictField(child=serializers.DecimalField(max_digits=12, decimal_places=2), required=False, default=dict)
+    total = serializers.DecimalField(max_digits=12, decimal_places=2)
     note = serializers.CharField(max_length=80, required=False, allow_blank=True, default='')
     payer_ids = serializers.ListField(child=serializers.IntegerField(), required=False, default=list, max_length=50)
     include_me = serializers.BooleanField(required=False, default=True)
-
-    def validate(self, d):
-        if not d['amounts'] and d['total'] is None:
-            raise serializers.ValidationError({'total': ['Enter the bill total, or an amount for each person.']})
-        if len(d['amounts']) > 50:
-            raise serializers.ValidationError({'amounts': ['At most 50 people.']})
-        try:
-            d['amounts'] = {int(k): v for k, v in d['amounts'].items()}
-        except ValueError:
-            raise serializers.ValidationError({'amounts': ['Name people by their id.']})
-        return d
 
 
 class MessageInputSerializer(serializers.Serializer):
