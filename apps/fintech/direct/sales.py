@@ -163,6 +163,28 @@ def place_task_order(task, helper, amount) -> Order:
     return order
 
 
+MAX_REQUEST = Decimal('500000')
+
+
+def request_payment(requester, payer, amount, note: str = '') -> Order:
+    """`requester` asks `payer` to pay them `amount` (money back for a lunch, a share of a bill). It is a direct order with the requester as the seller:
+    the payer pays the requester's own bKash/Nagad number (their message proves it) or in cash (the handover code), exactly like a sale.
+    It is not a sale: no listing, no delivery, and it counts for neither trust levels nor reviews. The chat service posts the card."""
+    require_enabled()
+    if requester.pk == payer.pk:
+        raise serializers.ValidationError({'detail': 'You cannot ask yourself to pay.'})
+    if is_blocked_between(requester, payer):
+        raise PermissionDenied('You cannot ask this person to pay.')
+    amount = ledger.q(amount)
+    if amount <= 0 or amount > MAX_REQUEST:
+        raise serializers.ValidationError({'amount': [f'Ask for more than zero and at most {MAX_REQUEST:,.0f}.']})
+    order = Order(listing=None, task=None, kind=Order.REQUEST, title=(note or '').strip()[:120] or 'Payment request', buyer=payer, seller=requester,
+                  amount=amount, currency=settings.FINTECH_CURRENCY, funding=Order.DIRECT, practice=False, status=Order.AWAITING)
+    order.request_key = f'direct:{order.ref}'
+    order.save()
+    return order
+
+
 def pay_to(order: Order) -> dict:
     nums = seller_numbers(order.seller)
     return {'bkash': nums['bkash'], 'nagad': nums['nagad'], 'amount': str(order.amount), 'reference': order.ref}
@@ -344,6 +366,10 @@ def _complete(o: Order, evidence: str) -> None:
     o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
     o.save(update_fields=['status', 'paid_at', 'evidence', 'updated_at'])
     seller, buyer = o.seller, o.buyer
+    if o.kind == Order.REQUEST:
+        notify(seller, buyer, 'payment_request_paid')
+        chat.direct_notice(buyer, seller, buyer, f'{buyer.full_name} paid {seller.full_name} {o.currency} {o.amount:,.2f} for “{o.title}”{_evidence_phrase(o.evidence)}.')
+        return
     if o.task_id:
         from apps.marketplace import tasks as task_rules
         task_rules.finish(o)

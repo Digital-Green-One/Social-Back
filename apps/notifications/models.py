@@ -38,6 +38,8 @@ class Notification(models.Model):
         'search_match': 'posted something that matches your saved search',
         'order_shipped': 'sent your order',
         'order_received': 'confirmed they received the order',
+    'payment_request': 'asked you to pay',
+    'payment_request_paid': 'paid your payment request',
         'review_invite': 'completed a deal with you: leave a review',
         'task_nearby': 'posted a task near you',
         'task_bid': 'offered to do your task',

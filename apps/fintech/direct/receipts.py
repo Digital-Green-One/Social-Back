@@ -23,12 +23,12 @@ def _person(u):
 def receipt(order: Order) -> dict:
     if order.funding != Order.DIRECT or order.practice or order.status not in (Order.PAID, Order.REFUNDED):
         raise serializers.ValidationError({'detail': 'There is a receipt once the deal is complete.'})
-    return {'number': order.ref, 'issued_at': order.paid_at, 'item': order.title, 'kind': 'job' if order.task_id else 'sale',
+    return {'number': order.ref, 'issued_at': order.paid_at, 'item': order.title, 'kind': 'request' if order.kind == Order.REQUEST else 'job' if order.task_id else 'sale',
             'listing_id': order.listing.post_id if order.listing_id else None, 'task_id': order.task_id,
             'amount': f'{order.amount:.2f}', 'currency': order.currency, 'status': order.status,
             'verified_by': EVIDENCE_TEXT.get(order.evidence, ''), 'trx_id': order.claimed_trx_id if order.evidence == 'PAYMENT_RECORD' else '',
             'buyer': _person(order.buyer), 'seller': _person(order.seller), 'refunded_at': order.refunded_at,
-            'delivery': None if order.task_id else {'courier': order.courier, 'tracking_id': order.tracking_id, 'sent_at': order.shipped_at, 'received_at': order.received_at}}
+            'delivery': None if order.task_id or order.kind == Order.REQUEST else {'courier': order.courier, 'tracking_id': order.tracking_id, 'sent_at': order.shipped_at, 'received_at': order.received_at}}
 
 
 def parse_month(raw: str | None) -> tuple[int, int]:

@@ -20,6 +20,8 @@ def _lock(order: Order) -> Order:
 def _check_open(o: Order) -> None:
     if o.funding != Order.DIRECT or o.practice:
         raise serializers.ValidationError({'detail': 'Only a real direct sale has a delivery.'})
+    if o.kind == Order.REQUEST:
+        raise serializers.ValidationError({'detail': 'A payment request has no delivery.'})
     if o.task_id:
         raise serializers.ValidationError({'detail': 'A job has no delivery. It is closed with the handover code.'})
     if o.status != Order.PAID:

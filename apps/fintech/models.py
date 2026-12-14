@@ -125,6 +125,7 @@ class Order(models.Model):
     listing = models.ForeignKey('marketplace.Listing', null=True, on_delete=models.SET_NULL, related_name='fintech_orders')
     task = models.ForeignKey('marketplace.Task', null=True, blank=True, on_delete=models.SET_NULL, related_name='orders')   # a job instead of a listing
     title = models.CharField(max_length=120)                      # kept if the listing is later deleted
+    kind = models.CharField(max_length=8, default='sale')         # sale (a listing or a task) | request (one person asked another to pay, in a chat)
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
     amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -134,6 +135,7 @@ class Order(models.Model):
     practice = models.BooleanField(default=True)
     status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=FUNDED)
     ref = models.CharField(max_length=40, unique=True, default=new_order_ref)
+    REQUEST = 'request'
     request_key = models.CharField(max_length=80, unique=True)    # "<buyer id>:<request id>": a double click cannot fund twice
     deadline_at = models.DateTimeField(null=True, blank=True)     # funded: seller must ship by then (else refund); shipped: auto-release
     shipped_at = models.DateTimeField(null=True, blank=True)

@@ -11,7 +11,7 @@ NOT_ELIGIBLE = 'You can review someone after you have exchanged messages with th
 def _paid_orders():
     """Direct orders that were settled (a sale, or a task done): the seller took part, so the buyer may review them."""
     from apps.fintech.models import Order
-    return Order.objects.filter(funding=Order.DIRECT, practice=False, status=Order.PAID)
+    return Order.objects.filter(funding=Order.DIRECT, practice=False, status=Order.PAID).exclude(kind=Order.REQUEST)
 
 
 def bought_from(reviewer, seller):

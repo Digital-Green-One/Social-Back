@@ -11,6 +11,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     buyer = MiniUserSerializer(read_only=True)
     listing_id = serializers.SerializerMethodField()
     task_id = serializers.IntegerField(read_only=True)
+    seller = MiniUserSerializer(read_only=True)
     trx_id = serializers.CharField(source='claimed_trx_id', read_only=True)
     claim_state = serializers.SerializerMethodField()
     pay_to = serializers.SerializerMethodField()
@@ -20,7 +21,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ['id', 'ref', 'listing_id', 'task_id', 'title', 'buyer', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
+        fields = ['id', 'ref', 'kind', 'listing_id', 'task_id', 'title', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
                   'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
@@ -46,8 +47,8 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
                 'handover': waiting and uid == o.seller_id and o.code_tries < sales.MAX_CODE_TRIES,
                 'refund': o.status == Order.PAID and uid == o.seller_id,
-                'ship': o.status == Order.PAID and uid == o.seller_id and not o.task_id and not o.received_at,
-                'receive': o.status == Order.PAID and uid == o.buyer_id and not o.task_id and not o.received_at,
+                'ship': o.status == Order.PAID and uid == o.seller_id and not o.task_id and o.kind != Order.REQUEST and not o.received_at,
+                'receive': o.status == Order.PAID and uid == o.buyer_id and not o.task_id and o.kind != Order.REQUEST and not o.received_at,
                 'receipt': o.status in (Order.PAID, Order.REFUNDED),
                 'report': o.status in (Order.PAID, Order.REFUNDED) or (o.status == Order.AWAITING and bool(o.claimed_trx_id))}
 
