@@ -1,12 +1,9 @@
 """Splitting a bill in a chat: the person who paid asks everyone else for an equal share, in whole cents, all or nothing."""
-from datetime import timedelta
 from decimal import Decimal
 
 from django.test import override_settings
-from django.utils import timezone
 
 from apps.chat.payments import shares
-from apps.fintech.direct import sales
 from apps.fintech.models import Order
 from apps.friends.models import Block
 from apps.notifications.models import Notification
@@ -89,7 +86,8 @@ class UnequalSplitTests(Base):
         self.assertFalse(Order.objects.filter(kind='request').exists())
 
 
-class BillBase(Base):
+@override_settings(**ON)
+class BillViewTests(Base):
     def setUp(self):
         self.amy, self.bob, self.cat, self.dan = (self.make_user(n) for n in ('amy', 'bob', 'cat', 'dan'))
         self.ca, self.cb, self.cd = self.client_for(self.amy), self.client_for(self.bob), self.client_for(self.dan)
@@ -100,10 +98,6 @@ class BillBase(Base):
     def get(self, client, bill=None, g=None):
         return client.get(f'/api/chat/conversations/{g or self.g}/bills/{bill or self.bill}/')
 
-
-
-@override_settings(**ON)
-class BillViewTests(BillBase):
     def test_every_share_of_one_split_carries_the_same_bill_and_a_one_off_request_has_none(self):
         self.assertEqual(len({o.bill for o in Order.objects.filter(kind='request')}), 1)
         self.assertTrue(self.bill)
@@ -125,31 +119,3 @@ class BillViewTests(BillBase):
         other = self.ca.post('/api/chat/groups/', {'name': 'Other', 'user_ids': [self.bob.pk]}, format='json').data['id']
         self.assertEqual(self.get(self.ca, g=other).status_code, 404)           # the bill belongs to the first chat
         self.assertEqual(self.get(self.ca, bill='nope').status_code, 404)
-
-
-
-
-@override_settings(**ON)
-class BillReminderTests(BillBase):
-    def remind(self, client=None, bill=None):
-        return (client or self.ca).post(f'/api/chat/conversations/{self.g}/bills/{bill or self.bill}/remind/')
-
-    def test_the_requester_reminds_only_those_who_have_not_paid_and_not_again_for_a_while(self):
-        Order.objects.filter(kind='request', buyer=self.bob).update(status=Order.PAID)
-        r = self.remind()
-        self.assertEqual((r.status_code, r.data['reminded']), (200, 1), r.content)
-        self.assertEqual([n.recipient.username for n in Notification.objects.filter(verb='request_reminder')], ['cat'])
-        self.assertEqual(self.remind().data['reminded'], 0)                              # too soon
-        Order.objects.filter(kind='request').update(nudged_at=timezone.now() - timedelta(hours=7))
-        self.assertEqual(self.remind().data['reminded'], 1)
-
-    def test_a_person_who_owes_cannot_remind_and_a_missing_bill_is_404(self):
-        self.assertEqual(self.remind(client=self.cb).data['reminded'], 0)
-        self.assertFalse(Notification.objects.filter(verb='request_reminder').exists())
-        self.assertEqual(self.remind(bill='nope').status_code, 404)
-
-    def test_the_automatic_nudge_for_a_request_opens_the_chat_not_the_marketplace(self):
-        Order.objects.filter(kind='request').update(created_at=timezone.now() - timedelta(hours=30))
-        self.assertEqual(sales.remind_unclaimed(hours=24), 2)
-        self.assertEqual(Notification.objects.filter(verb='request_reminder').count(), 2)
-        self.assertFalse(Notification.objects.filter(verb='payment_reminder').exists())

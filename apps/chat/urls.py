@@ -9,7 +9,6 @@ urlpatterns = [
     path('conversations/<int:pk>/payment-request/', views.PaymentRequestView.as_view()),
     path('conversations/<int:pk>/split-bill/', views.SplitBillView.as_view()),
     path('conversations/<int:pk>/bills/<str:bill>/', views.BillView.as_view()),
-    path('conversations/<int:pk>/bills/<str:bill>/remind/', views.BillRemindView.as_view()),
     path('conversations/<int:pk>/read/', views.MarkReadView.as_view()),
     path('conversations/<int:pk>/members/', views.MemberAddView.as_view()),
     path('conversations/<int:pk>/members/<int:user_id>/', views.MemberRemoveView.as_view()),

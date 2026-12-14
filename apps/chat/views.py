@@ -250,18 +250,6 @@ class BillView(APIView):
         return Response(data)
 
 
-class BillRemindView(APIView):
-    """The person who asked presses "Remind": those who have not paid are told again (each at most once every few hours)."""
-    throttle_classes = [WriteThrottle]
-
-    def post(self, request, pk, bill):
-        from . import payments
-        part = conversation_for(request.user, pk)
-        if payments.bill_summary(part.conversation, bill) is None:
-            return Response({'detail': 'No such bill in this chat.'}, status=404)
-        return Response({'reminded': payments.remind_bill(part.conversation, request.user, bill)})
-
-
 class MarkReadView(APIView):
     def post(self, request, pk):
         conversation_for(request.user, pk)
