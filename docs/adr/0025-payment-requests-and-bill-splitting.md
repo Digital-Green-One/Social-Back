@@ -1,6 +1,6 @@
 # ADR 0025: Payment requests and bill splitting in chat
 
-Status: accepted (backlog item 7, under the broker model of [ADR 0020](0020-broker-model.md): Hubbly verifies and records, people pay each other).
+Status: accepted (backlog item 7, under the broker model of [ADR 0020](0020-fintech-layer-orchestration-not-custody.md): Hubbly verifies and records, people pay each other).
 
 ## Why
 Most small money between people in Bangladesh is "send me what you owe for lunch". A card in the chat that says who owes whom and shows
