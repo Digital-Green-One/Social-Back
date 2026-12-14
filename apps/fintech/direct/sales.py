@@ -305,7 +305,7 @@ def refund(order: Order, seller) -> Order:
 
 
 def remind_unclaimed(hours: int | None = None) -> int:
-    """Once per order, nudge a buyer who started paying but has not said they paid. Only orders that have not been claimed, so nobody who already paid is
+    """Once per order, nudge a buyer who started paying but has not said they paid (not for a payment request between friends: that one has no listing to open). Only orders that have not been claimed, so nobody who already paid is
     told to pay. Returns how many were nudged."""
     hours = settings.FINTECH_DIRECT_REMIND_HOURS if hours is None else hours
     if hours <= 0:
@@ -313,7 +313,7 @@ def remind_unclaimed(hours: int | None = None) -> int:
     cutoff = timezone.now() - timedelta(hours=hours)
     n = 0
     for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', reminded_at__isnull=True,
-                                        task__isnull=True, created_at__lt=cutoff).values_list('pk', flat=True)):
+                                        task__isnull=True, created_at__lt=cutoff).exclude(kind=Order.REQUEST).values_list('pk', flat=True)):
         with transaction.atomic():
             o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
             if o.status != Order.AWAITING or o.claimed_trx_id or o.reminded_at:

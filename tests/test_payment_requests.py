@@ -72,3 +72,15 @@ class PaymentRequestTests(Base):
     def test_a_blank_note_gets_a_plain_title(self):
         self.assertEqual(self.ask(note='  ').title, 'Payment request')
         self.assertEqual(Order.objects.filter(kind='request').count(), 1)
+
+
+@override_settings(**ON)
+class RequestNudgeTests(Base):
+    def test_the_automatic_buyer_nudge_leaves_payment_requests_alone(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.fintech.direct import sales
+        amy, bob = self.make_user('amy'), self.make_user('bob')
+        o = sales.request_payment(amy, bob, 100, 'Lunch')
+        Order.objects.filter(pk=o.pk).update(created_at=timezone.now() - timedelta(hours=30))
+        self.assertEqual(sales.remind_unclaimed(hours=24), 0)
