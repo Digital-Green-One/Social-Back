@@ -320,7 +320,7 @@ def remind_unclaimed(hours: int | None = None) -> int:
                 continue
             o.reminded_at = timezone.now()
             o.save(update_fields=['reminded_at', 'updated_at'])
-            notify(o.buyer, o.seller, 'payment_reminder', post=o.listing.post if o.listing_id else None)
+            notify(o.buyer, o.seller, 'request_reminder' if o.kind == Order.REQUEST else 'payment_reminder', post=o.listing.post if o.listing_id else None)
             n += 1
     return n
 

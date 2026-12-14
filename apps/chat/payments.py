@@ -115,3 +115,25 @@ def bill_summary(conversation, bill: str):
     return {'bill': bill, 'requester': MiniUserSerializer(orders[0].seller).data, 'currency': orders[0].currency, 'title': orders[0].title.split(' (your share')[0],
             'asked': f'{sum(o.amount for o in orders):.2f}', 'collected': f'{sum((o.amount for o in paid), Decimal(0)):.2f}', 'count': len(orders), 'paid_count': len(paid),
             'people': [{'user': MiniUserSerializer(o.buyer).data, 'amount': str(o.amount), 'status': o.status, 'order_id': o.pk} for o in orders]}
+
+
+REMIND_EVERY_HOURS = 6
+
+
+def remind_bill(conversation, requester, bill: str) -> int:
+    """The person who asked presses "Remind": everyone in the bill who has not paid is told again, at most once every few hours each. Returns how
+    many were told (0 when everyone has paid or was reminded recently)."""
+    from datetime import timedelta
+    from apps.fintech.models import Order
+    ids = Message.objects.filter(conversation=conversation, order__bill=bill, order__kind=Order.REQUEST).values_list('order_id', flat=True)
+    cutoff = timezone.now() - timedelta(hours=REMIND_EVERY_HOURS)
+    told = 0
+    with transaction.atomic():
+        for o in (Order.objects.select_for_update().filter(pk__in=ids, bill=bill, seller=requester, status=Order.AWAITING).select_related('buyer')):
+            if o.nudged_at and o.nudged_at > cutoff:
+                continue
+            o.nudged_at = timezone.now()
+            o.save(update_fields=['nudged_at', 'updated_at'])
+            notify(o.buyer, requester, 'request_reminder')
+            told += 1
+    return told

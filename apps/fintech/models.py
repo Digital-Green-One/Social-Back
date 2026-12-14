@@ -151,6 +151,7 @@ class Order(models.Model):
     received_at = models.DateTimeField(null=True, blank=True)       # direct sales: when the buyer said it arrived
     code_tries = models.PositiveSmallIntegerField(default=0)       # wrong handover codes the seller has typed (locked at MAX_CODE_TRIES)
     paid_at = models.DateTimeField(null=True, blank=True)
+    nudged_at = models.DateTimeField(null=True, blank=True)         # payment requests: when the requester last pressed "Remind"
     reminded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the buyer was nudged to finish paying (once)
     refunded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the seller said they paid the buyer back
     dispute_reason = models.CharField(max_length=500, blank=True)
