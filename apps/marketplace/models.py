@@ -63,9 +63,12 @@ class Task(models.Model):
     details = models.CharField(max_length=2000, blank=True)
     budget = models.DecimalField(max_digits=12, decimal_places=2)
     currency = models.CharField(max_length=3, default='BDT')
-    city = models.CharField(max_length=30)                          # one of core.places.CITIES: who is told, and what "near me" shows
+    city = models.CharField(max_length=30, blank=True)              # one of core.places.CITIES: who is told, and what "near me" shows; blank only when remote
     area = models.CharField(max_length=100, blank=True)
     hours = models.PositiveSmallIntegerField(null=True, blank=True)  # roughly how long, 1-8
+    remote = models.BooleanField(default=False)                     # an expert job done online, from anywhere: no city needed
+    days = models.PositiveSmallIntegerField(null=True, blank=True)   # a longer job: roughly how many days, 1-90
+    skills = models.CharField(max_length=200, blank=True)           # up to 5 short tags, comma separated, lower case ("logo design,figma")
     status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=OPEN)
     helper = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='tasks_taken')
     boosted_until = models.DateTimeField(null=True, blank=True)    # credit was spent to show it in the Boosted strip until then (apps/credits)

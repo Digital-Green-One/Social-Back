@@ -26,7 +26,28 @@ def _lock(task_id: int) -> Task:
     return Task.objects.select_for_update().select_related('poster', 'helper').get(pk=task_id)
 
 
+MAX_SKILLS, MAX_SKILL_LEN = 5, 24
+
+
+def clean_skills(raw: str) -> str:
+    """"Logo Design, figma ,, FIGMA" -> "logo design,figma": lower case, trimmed, no repeats, at most five short tags."""
+    seen: list[str] = []
+    for part in (raw or '').replace('\n', ',').split(','):
+        tag = ' '.join(part.lower().split())
+        if not tag:
+            continue
+        if len(tag) > MAX_SKILL_LEN:
+            raise serializers.ValidationError(f'Each skill must be {MAX_SKILL_LEN} letters or fewer.')
+        if tag not in seen:
+            seen.append(tag)
+    if len(seen) > MAX_SKILLS:
+        raise serializers.ValidationError(f'Name at most {MAX_SKILLS} skills.')
+    return ','.join(seen)
+
+
 def alert_targets(task: Task) -> list[int]:
+    if not task.city:                                # remote work with no city: nobody is "nearby"; saved searches still find it
+        return []
     return list(User.objects.filter(is_active=True, available_now=True, city=task.city).exclude(pk=task.poster_id)
                 .values_list('pk', flat=True)[:MAX_ALERTS])
 
@@ -37,7 +58,8 @@ def create(poster, d: dict) -> Task:
     if Task.objects.filter(poster=poster, status__in=[Task.OPEN, Task.ASSIGNED]).count() >= Task.MAX_OPEN_PER_POSTER:
         raise serializers.ValidationError({'detail': f'You already have {Task.MAX_OPEN_PER_POSTER} tasks open. Finish or cancel one first.'})
     task = Task.objects.create(poster=poster, title=d['title'].strip(), details=d.get('details', '').strip(), budget=d['budget'],
-                               currency=settings.FINTECH_CURRENCY, city=d['city'], area=d.get('area', '').strip(), hours=d.get('hours'))
+                               currency=settings.FINTECH_CURRENCY, city=d.get('city', ''), area=d.get('area', '').strip(), hours=d.get('hours'),
+                               remote=d.get('remote', False), days=d.get('days'), skills=d.get('skills', ''))
     nearby = alert_targets(task)
     notify_many(nearby, poster, 'task_nearby', task=task)
     from . import searches

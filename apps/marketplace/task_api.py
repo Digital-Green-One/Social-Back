@@ -26,9 +26,24 @@ class TaskInput(serializers.Serializer):
     title = serializers.CharField(max_length=120)
     details = serializers.CharField(max_length=2000, required=False, allow_blank=True, default='')
     budget = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('1'))
-    city = serializers.ChoiceField(choices=CITIES)
+    city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True, default='')
     area = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     hours = serializers.IntegerField(min_value=1, max_value=8, required=False, allow_null=True, default=None)
+    remote = serializers.BooleanField(required=False, default=False)
+    days = serializers.IntegerField(min_value=1, max_value=90, required=False, allow_null=True, default=None)
+    skills = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+
+    def validate_skills(self, v):
+        return tasks.clean_skills(v)
+
+    def validate(self, d):
+        if not d['remote'] and not d['city']:
+            raise serializers.ValidationError({'city': ['Choose the city where the job is, or mark it as remote work.']})
+        if not d['remote'] and d['days']:
+            raise serializers.ValidationError({'days': ['A job in a place is counted in hours. Mark it as remote work to set days.']})
+        if d['remote']:
+            d['hours'] = None                              # remote jobs are planned in days
+        return d
 
     def validate_title(self, v):
         v = v.strip()
@@ -58,7 +73,7 @@ class TaskSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Task
-        fields = ['id', 'title', 'details', 'budget', 'currency', 'city', 'area', 'hours', 'status', 'poster', 'helper', 'bids_count', 'you', 'my_bid',
+        fields = ['id', 'title', 'details', 'budget', 'currency', 'city', 'area', 'hours', 'remote', 'days', 'skills', 'status', 'poster', 'helper', 'bids_count', 'you', 'my_bid',
                   'poster_rating', 'boosted', 'created_at']
         read_only_fields = fields
 
@@ -100,6 +115,11 @@ class TaskListCreateView(APIView):
             qs = qs.filter(status=Task.OPEN)
         if p.get('city'):
             qs = qs.filter(city=p['city'])
+        if p.get('remote') in ('1', 'true'):
+            qs = qs.filter(remote=True)
+        skill = tasks.clean_skills(p.get('skill') or '')
+        for tag in skill.split(',') if skill else []:
+            qs = qs.filter(skills__icontains=tag)
         q = (p.get('q') or '').strip()
         if q:
             qs = qs.filter(Q(title__icontains=q) | Q(details__icontains=q) | Q(area__icontains=q))

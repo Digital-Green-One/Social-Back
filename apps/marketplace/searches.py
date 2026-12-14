@@ -42,4 +42,4 @@ def announce_listing(post) -> int:
 
 def announce_task(task, skip=()) -> int:
     """`skip`: people who were already told about this task (available helpers in its city)."""
-    return _announce(SavedSearch.TASK, task.poster, task.city, f'{task.title} {task.details} {task.area} {task.city}', task.budget, skip=set(skip), task=task)
+    return _announce(SavedSearch.TASK, task.poster, task.city, f'{task.title} {task.details} {task.area} {task.city} {task.skills}', task.budget, skip=set(skip), task=task)
