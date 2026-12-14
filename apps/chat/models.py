@@ -47,8 +47,8 @@ class Participant(models.Model):
 
 
 class Message(models.Model):
-    TEXT, SYSTEM = 'text', 'system'
-    KINDS = [(TEXT, 'Text'), (SYSTEM, 'System notice')]
+    TEXT, SYSTEM, PAYREQ = 'text', 'system', 'payreq'
+    KINDS = [(TEXT, 'Text'), (SYSTEM, 'System notice'), (PAYREQ, 'Payment request')]
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -58,6 +58,8 @@ class Message(models.Model):
     # 'system' = a notice the server writes ("Amy added Bob"); `sender` is whoever did it. Clients can never create one,
     # and they do not count as unread or as something a person "sent".
     kind = models.CharField(max_length=6, choices=KINDS, default=TEXT)
+    # 'payreq' = a card asking `order.buyer` to pay `sender` (apps/chat/payments.py). The card reads the order live, so it shows who paid.
+    order = models.ForeignKey('fintech.Order', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

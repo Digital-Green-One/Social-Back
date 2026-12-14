@@ -210,6 +210,20 @@ class MessageListCreateView(APIView):
         return Response(data, status=201)
 
 
+class PaymentRequestView(APIView):
+    """Ask someone in this chat to pay you (a card in the chat, backed by a direct order). One-to-one: the other person; a group chat: `payer_id`."""
+    throttle_classes = [WriteThrottle]
+
+    def post(self, request, pk):
+        from . import payments
+        from .serializers import PaymentRequestInput
+        part = conversation_for(request.user, pk)
+        s = PaymentRequestInput(data=request.data)
+        s.is_valid(raise_exception=True)
+        d = s.validated_data
+        return Response(payments.request_from_chat(part, d['payer_id'], d['amount'], d['note']), status=201)
+
+
 class MarkReadView(APIView):
     def post(self, request, pk):
         conversation_for(request.user, pk)

@@ -6,6 +6,7 @@ urlpatterns = [
     path('conversations/', views.ConversationListCreateView.as_view()),
     path('conversations/<int:pk>/', views.ConversationDetailView.as_view()),
     path('conversations/<int:pk>/messages/', views.MessageListCreateView.as_view()),
+    path('conversations/<int:pk>/payment-request/', views.PaymentRequestView.as_view()),
     path('conversations/<int:pk>/read/', views.MarkReadView.as_view()),
     path('conversations/<int:pk>/members/', views.MemberAddView.as_view()),
     path('conversations/<int:pk>/members/<int:user_id>/', views.MemberRemoveView.as_view()),

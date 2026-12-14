@@ -12,7 +12,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ['id', 'conversation', 'kind', 'sender', 'content', 'about', 'created_at']
+        fields = ['id', 'conversation', 'kind', 'sender', 'content', 'about', 'order_id', 'created_at']
         read_only_fields = fields
 
     def get_about(self, obj):
@@ -27,6 +27,12 @@ class MessageSerializer(serializers.ModelSerializer):
                 # Could a buyer pay this listing directly (the page still checks the seller is ready)? Same for everyone; the client hides it from the seller.
                 'pay': bool(settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED and listing.status == 'available'
                             and listing.currency == settings.FINTECH_CURRENCY)}
+
+
+class PaymentRequestInput(serializers.Serializer):
+    amount = serializers.DecimalField(max_digits=12, decimal_places=2)
+    note = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
+    payer_id = serializers.IntegerField(required=False, allow_null=True, default=None)
 
 
 class MessageInputSerializer(serializers.Serializer):
