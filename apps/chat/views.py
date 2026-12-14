@@ -225,7 +225,7 @@ class PaymentRequestView(APIView):
 
 
 class SplitBillView(APIView):
-    """I paid a bill: ask everyone else in the chat (or the people I name) for an equal share. One card and one order each, all or nothing."""
+    """I paid a bill: ask everyone else in the chat (or the people I name) for an equal share, or for the amount I name for each. One card and one order each, all or nothing."""
     throttle_classes = [WriteThrottle]
 
     def post(self, request, pk):
@@ -235,7 +235,7 @@ class SplitBillView(APIView):
         s = SplitBillInput(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
-        return Response({'cards': payments.split_bill(part, d['total'], d['note'], d['payer_ids'], d['include_me'])}, status=201)
+        return Response({'cards': payments.split_bill(part, d['total'], d['note'], d['payer_ids'], d['include_me'], d['amounts'])}, status=201)
 
 
 class MarkReadView(APIView):

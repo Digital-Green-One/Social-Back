@@ -59,3 +59,28 @@ class SplitBillTests(Base):
         self.assertEqual(self.split(payer_ids=[self.make_user('eve').pk]).status_code, 400)     # not in the chat
         self.assertEqual(self.split(total='0.02', include_me=True).status_code, 400)    # a cent or less each
         self.assertEqual(Order.objects.filter(kind='request').count(), 0)
+
+
+@override_settings(**ON)
+class UnequalSplitTests(Base):
+    def setUp(self):
+        self.amy, self.bob, self.cat = (self.make_user(n) for n in ('amy', 'bob', 'cat'))
+        self.ca = self.client_for(self.amy)
+        self.g = self.ca.post('/api/chat/groups/', {'name': 'Trip', 'user_ids': [self.bob.pk, self.cat.pk]}, format='json').data['id']
+
+    def split(self, body):
+        return self.ca.post(f'/api/chat/conversations/{self.g}/split-bill/', body, format='json')
+
+    def test_each_person_is_asked_for_their_own_amount_and_no_total_is_needed(self):
+        r = self.split({'note': 'Hotel', 'amounts': {str(self.bob.pk): '700.50', str(self.cat.pk): '300'}})
+        self.assertEqual(r.status_code, 201, r.content)
+        got = {o.buyer_id: str(o.amount) for o in Order.objects.filter(kind='request', seller=self.amy)}
+        self.assertEqual(got, {self.bob.pk: '700.50', self.cat.pk: '300.00'})
+        self.assertEqual(len(r.data['cards']), 2)
+
+    def test_bad_unequal_splits_send_nothing(self):
+        stranger = self.make_user('zed')
+        for body in ({'amounts': {str(self.bob.pk): '0'}}, {'amounts': {str(stranger.pk): '10'}}, {'amounts': {'x': '10'}},
+                     {'amounts': {str(self.bob.pk): '10', str(self.cat.pk): '-5'}}, {}):
+            self.assertEqual(self.split(body).status_code, 400, body)
+        self.assertFalse(Order.objects.filter(kind='request').exists())
