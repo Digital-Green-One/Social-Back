@@ -1,7 +1,5 @@
 """Asking for money in a chat. A card in the conversation says "Amy asks Bob for BDT 450: lunch"; it is backed by a direct order (apps/fintech) that
 Bob pays to Amy's own bKash/Nagad number or in cash, and Amy's payment message or Bob's handover code settles. Hubbly holds nothing."""
-import uuid
-
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -93,25 +91,9 @@ def split_bill(part, total, note, payer_ids, include_me, amounts=None):
             raise serializers.ValidationError({'total': ['That is too little to split between this many people.']})
     label = (note or '').strip()[:80] or 'Shared bill'
     out = []
-    bill = uuid.uuid4().hex[:10]
     with transaction.atomic():
         for payer, share in zip(payers, each):
-            order = sales.request_payment(requester, payer, share, f'{label} (your share)' if amounts else f'{label} (your share of {total:,.2f})', bill=bill)
+            order = sales.request_payment(requester, payer, share, f'{label} (your share)' if amounts else f'{label} (your share of {total:,.2f})')
             out.append(_card(conv, requester, order, card_text(requester, payer, order)))
             notify(payer, requester, 'payment_request')
     return out
-
-
-def bill_summary(conversation, bill: str):
-    from decimal import Decimal
-    """Who has paid a split bill made in this chat: each person's share and whether it is settled. None if there is no such bill here."""
-    from apps.fintech.models import Order
-    from apps.accounts.serializers import MiniUserSerializer
-    ids = Message.objects.filter(conversation=conversation, order__bill=bill, order__kind=Order.REQUEST).values_list('order_id', flat=True)
-    orders = list(Order.objects.filter(pk__in=ids, bill=bill).select_related('buyer', 'seller').order_by('id'))
-    if not orders:
-        return None
-    paid = [o for o in orders if o.status == Order.PAID]
-    return {'bill': bill, 'requester': MiniUserSerializer(orders[0].seller).data, 'currency': orders[0].currency, 'title': orders[0].title.split(' (your share')[0],
-            'asked': f'{sum(o.amount for o in orders):.2f}', 'collected': f'{sum((o.amount for o in paid), Decimal(0)):.2f}', 'count': len(orders), 'paid_count': len(paid),
-            'people': [{'user': MiniUserSerializer(o.buyer).data, 'amount': str(o.amount), 'status': o.status, 'order_id': o.pk} for o in orders]}

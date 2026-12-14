@@ -166,7 +166,7 @@ def place_task_order(task, helper, amount) -> Order:
 MAX_REQUEST = Decimal('500000')
 
 
-def request_payment(requester, payer, amount, note: str = '', bill: str = '') -> Order:
+def request_payment(requester, payer, amount, note: str = '') -> Order:
     """`requester` asks `payer` to pay them `amount` (money back for a lunch, a share of a bill). It is a direct order with the requester as the seller:
     the payer pays the requester's own bKash/Nagad number (their message proves it) or in cash (the handover code), exactly like a sale.
     It is not a sale: no listing, no delivery, and it counts for neither trust levels nor reviews. The chat service posts the card."""
@@ -179,7 +179,7 @@ def request_payment(requester, payer, amount, note: str = '', bill: str = '') ->
     if amount <= 0 or amount > MAX_REQUEST:
         raise serializers.ValidationError({'amount': [f'Ask for more than zero and at most {MAX_REQUEST:,.0f}.']})
     order = Order(listing=None, task=None, kind=Order.REQUEST, title=(note or '').strip()[:120] or 'Payment request', buyer=payer, seller=requester,
-                  amount=amount, currency=settings.FINTECH_CURRENCY, funding=Order.DIRECT, practice=False, status=Order.AWAITING, bill=bill)
+                  amount=amount, currency=settings.FINTECH_CURRENCY, funding=Order.DIRECT, practice=False, status=Order.AWAITING)
     order.request_key = f'direct:{order.ref}'
     order.save()
     return order
