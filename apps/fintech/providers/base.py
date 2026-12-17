@@ -33,7 +33,7 @@ class RefundResult:
 
 class Provider:
     """What a payment is, to a provider: any object with `ref` (our unique id for it), `amount`, `currency`, `user`, `provider_ref` and
-    `bank_ref`. A wallet `Intent` and a credits `TopUp` both qualify."""
+    `bank_ref`. A credits `TopUp` qualifies."""
     name = 'base'
     label = 'Pay online'
     practice_only = False        # True: never allowed when real money is switched on

@@ -98,15 +98,6 @@ class DirectApiTests(Base):
         self.assertEqual(self.ca.post('/api/fintech/direct/seller/sms/', {'text': ' \n '}, format='json').status_code, 400)
         self.assertEqual(self.ca.post('/api/fintech/direct/seller/sms/', {'text': '\n\n'.join(f'm{i}' for i in range(51))}, format='json').status_code, 400)
 
-    def test_wallet_endpoints_do_not_touch_direct_orders(self):
-        self.numbers()
-        oid = self.pay().data['id']
-        self.assertEqual(self.cb.get(f'/api/fintech/orders/{oid}/').status_code, 404)
-        self.assertEqual(self.cb.post(f'/api/fintech/orders/{oid}/cancel/', {}, format='json').status_code, 404)
-        self.assertEqual(self.cb.get('/api/fintech/orders/').data['results'], [])
-        staff = self.client_for(self.make_user('boss', is_staff=True))
-        self.assertEqual(staff.post(f'/api/fintech/admin/orders/{oid}/resolve/', {'outcome': 'refund', 'note': 'x'}, format='json').status_code, 404)
-
     def test_a_currency_with_direct_orders_cannot_change(self):
         self.numbers()
         self.pay()

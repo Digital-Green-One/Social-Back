@@ -13,75 +13,6 @@ def new_order_ref() -> str:
     return new_ref('fo')
 
 
-class Account(models.Model):
-    """A place money is counted. Hubbly's ledger is a *mirror*: real money is held by providers (bKash, a gateway, a licensed partner),
-    never by Hubbly. A WALLET is what Hubbly owes a user on a provider's behalf (never negative); a CLEARING account is the matching
-    counter-side, one per provider, and goes negative by exactly what that provider is holding for us. Every journal sums to zero, so
-    all balances together always sum to zero."""
-    WALLET, CLEARING, FEES, HOLD = 'wallet', 'clearing', 'fees', 'hold'
-    KINDS = [WALLET, CLEARING, FEES, HOLD]       # HOLD: what one open order has set aside (never negative)
-
-    code = models.CharField(max_length=80, unique=True)         # user:12:wallet:BDT, provider:fake:clearing:BDT, order:fo_x:hold:BDT
-    kind = models.CharField(max_length=10, choices=[(k, k) for k in KINDS])
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name='fintech_accounts')
-    currency = models.CharField(max_length=3, default='BDT')
-    balance = models.DecimalField(max_digits=14, decimal_places=2, default=0)       # cached sum of this account's entries
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(fields=['user', 'kind', 'currency'], condition=Q(kind='wallet'), name='one_wallet_per_user_currency'),
-            models.CheckConstraint(condition=~Q(kind__in=['wallet', 'hold']) | Q(balance__gte=0), name='wallet_never_negative'),
-        ]
-
-
-class Journal(models.Model):
-    """One business event: its entries add up to zero. `ref` is unique, so replaying the event (a webhook delivered twice) posts once."""
-    ref = models.CharField(max_length=80, unique=True)
-    kind = models.CharField(max_length=20)                       # deposit, adjust, ...
-    memo = models.CharField(max_length=200, blank=True)
-    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
-    created_at = models.DateTimeField(auto_now_add=True)
-
-
-class Entry(models.Model):
-    """Append-only: never edited or deleted."""
-    journal = models.ForeignKey(Journal, on_delete=models.PROTECT, related_name='entries')
-    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='entries')
-    amount = models.DecimalField(max_digits=14, decimal_places=2)    # signed
-    balance_after = models.DecimalField(max_digits=14, decimal_places=2)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ['-id']
-        constraints = [models.CheckConstraint(condition=~Q(amount=0), name='fintech_entry_not_zero')]
-        indexes = [models.Index(fields=['account', '-id'])]
-
-
-class Intent(models.Model):
-    """Money coming in through a provider (a deposit). created -> pending (sent to the provider) -> succeeded | failed | cancelled.
-    Success is decided only by the provider's own server-side answer (`verify`), never by the browser coming back."""
-    CREATED, PENDING, SUCCEEDED, FAILED, CANCELLED = 'created', 'pending', 'succeeded', 'failed', 'cancelled'
-    STATUSES = [CREATED, PENDING, SUCCEEDED, FAILED, CANCELLED]
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='fintech_intents')
-    provider = models.CharField(max_length=20)
-    amount = models.DecimalField(max_digits=14, decimal_places=2)
-    currency = models.CharField(max_length=3, default='BDT')
-    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=CREATED)
-    ref = models.CharField(max_length=40, unique=True, default=new_ref)
-    provider_ref = models.CharField(max_length=80, blank=True)
-    redirect_url = models.CharField(max_length=500, blank=True)      # where the provider's hosted checkout is
-    failure = models.CharField(max_length=200, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-    completed_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        ordering = ['-id']
-        constraints = [models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_intent_amount_positive')]
-
-
 class FakeCharge(models.Model):
     """The practice provider's own memory of a payment (stands in for the real provider's records). Only used in practice mode."""
     provider_ref = models.CharField(max_length=80, unique=True)
@@ -91,36 +22,22 @@ class FakeCharge(models.Model):
 
 
 class FintechProfile(models.Model):
-    """Per-person wallet settings. `practice` = "I take part in practice (play-money) purchases". Practice money never reaches real
-    listings or reviews, and only people who both switched it on can trade with it."""
+    """A seller's own payment numbers: where buyers send money for a direct purchase."""
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='fintech_profile')
-    practice = models.BooleanField(default=False)
-    bkash_number = models.CharField(max_length=11, blank=True)    # where buyers send money for a direct (real) purchase: the seller's OWN numbers
+    bkash_number = models.CharField(max_length=11, blank=True)    # the seller's OWN numbers
     nagad_number = models.CharField(max_length=11, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
 
-class WebhookReceipt(models.Model):
-    """Provider events already processed (written after success, so an event that crashed is retried, not dropped)."""
-    provider = models.CharField(max_length=20)
-    event_id = models.CharField(max_length=80)
-    received_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['provider', 'event_id'], name='one_receipt_per_provider_event')]
-
-
 class Order(models.Model):
-    """A purchase paid from the buyer's wallet, with the money set aside (a HOLD account) until the buyer confirms, a deadline passes, or
-    staff decide a dispute.   funded -> shipped -> released;  funded|shipped -> refunded;  shipped -> disputed -> released|refunded.
-    A *practice* order (play money) never touches the real listing: no sold status, no sold-to, no verified purchase."""
-    FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED = 'funded', 'shipped', 'released', 'refunded', 'disputed'
-    # A DIRECT order (real money, the buyer pays the seller's own bKash/Nagad number, proved by the seller's SMS) has no escrow and posts nothing
-    # to the ledger: awaiting -> paid | cancelled, and paid -> refunded when the seller records paying the buyer back (outside Hubbly).
+    """What one person owes another, paid straight to the seller's own bKash/Nagad number or in cash, and proved by the seller's payment message,
+    the buyer's handover code, or the seller's word. Hubbly holds nothing and posts nothing to any ledger.
+    awaiting -> paid | cancelled, and paid -> refunded when the seller records paying the buyer back (outside Hubbly).
+    `kind`: a sale (a listing or a task) or a request (one person asked another to pay, in a chat)."""
+    REFUNDED = 'refunded'
     AWAITING, PAID, CANCELLED = 'awaiting', 'paid', 'cancelled'
-    STATUSES = [FUNDED, SHIPPED, RELEASED, REFUNDED, DISPUTED, AWAITING, PAID, CANCELLED]
-    LIVE = [FUNDED, SHIPPED, DISPUTED]          # wallet orders: the money is still set aside
-    WALLET, DIRECT = 'wallet', 'direct'
+    STATUSES = [REFUNDED, AWAITING, PAID, CANCELLED]
+    DIRECT = 'direct'
 
     listing = models.ForeignKey('marketplace.Listing', null=True, on_delete=models.SET_NULL, related_name='fintech_orders')
     task = models.ForeignKey('marketplace.Task', null=True, blank=True, on_delete=models.SET_NULL, related_name='orders')   # a job instead of a listing
@@ -129,17 +46,14 @@ class Order(models.Model):
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
     amount = models.DecimalField(max_digits=14, decimal_places=2)
-    fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     currency = models.CharField(max_length=3, default='BDT')
-    funding = models.CharField(max_length=10, default='wallet')   # wallet (escrow) | direct (seller paid directly, verified)
-    practice = models.BooleanField(default=True)
-    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=FUNDED)
+    funding = models.CharField(max_length=10, default='direct')
+    practice = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, choices=[(s, s) for s in STATUSES], default=AWAITING)
     ref = models.CharField(max_length=40, unique=True, default=new_order_ref)
     REQUEST = 'request'
     request_key = models.CharField(max_length=80, unique=True)    # "<buyer id>:<request id>": a double click cannot fund twice
-    deadline_at = models.DateTimeField(null=True, blank=True)     # funded: seller must ship by then (else refund); shipped: auto-release
     shipped_at = models.DateTimeField(null=True, blank=True)
-    released_at = models.DateTimeField(null=True, blank=True)
     # direct orders: what the buyer says they paid with (a claim, checked against the seller's own payment messages)
     claimed_trx_id = models.CharField(max_length=20, blank=True)
     claimed_phone = models.CharField(max_length=11, blank=True)
@@ -152,18 +66,12 @@ class Order(models.Model):
     paid_at = models.DateTimeField(null=True, blank=True)
     reminded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the buyer was nudged to finish paying (once)
     refunded_at = models.DateTimeField(null=True, blank=True)       # direct orders: when the seller said they paid the buyer back
-    dispute_reason = models.CharField(max_length=500, blank=True)
-    resolution_note = models.CharField(max_length=500, blank=True)
-    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-id']
         constraints = [
-            # Practice money must never get in the way of a real sale, so each kind has its own rule.
-            models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=True, status__in=['funded', 'shipped', 'disputed']), name='one_live_practice_order_per_listing'),
-            models.UniqueConstraint(fields=['listing'], condition=Q(funding='wallet', practice=False, status__in=['funded', 'shipped', 'disputed']), name='one_live_wallet_order_per_listing'),
             models.UniqueConstraint(fields=['listing', 'buyer'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_buyer'),
             models.UniqueConstraint(fields=['task'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_task'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_order_amount_positive'),

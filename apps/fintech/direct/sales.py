@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import re
 from datetime import timedelta
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -25,7 +25,6 @@ from apps.marketplace.models import Listing, Offer
 from apps.notifications.services import notify, notify_many
 from apps.posts.models import SavedPost
 
-from apps.fintech import ledger
 from apps.fintech.models import FintechProfile, Order, PaymentRecord
 
 from . import claims, engine, matcher, phone
@@ -33,6 +32,14 @@ from . import claims, engine, matcher, phone
 MAX_CLAIM_CHANGES = 3
 MAX_CODE_TRIES = 5
 EVIDENCE_RECORD, EVIDENCE_SELLER, EVIDENCE_CODE = 'PAYMENT_RECORD', 'SELLER_CONFIRMED', 'HANDOVER_CODE'
+
+
+CENT = Decimal('0.01')
+
+
+def q(amount) -> Decimal:
+    """Money rounds half up to the cent (not half to even)."""
+    return Decimal(str(amount)).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
 def enabled() -> bool:
@@ -120,7 +127,7 @@ def place(listing: Listing, buyer) -> Order:
         if is_blocked_between(listing.post.author, buyer):
             raise PermissionDenied(why)
         raise serializers.ValidationError({'detail': why})
-    amount = ledger.q(offer_rules.agreed_price(listing, buyer))
+    amount = q(offer_rules.agreed_price(listing, buyer))
     if amount <= 0:
         raise serializers.ValidationError({'detail': 'This listing has no price to pay. Ask the seller in the chat.'})
     seller = listing.post.author
@@ -153,7 +160,7 @@ def place_task_order(task, helper, amount) -> Order:
         raise PermissionDenied('You cannot work with this person.')
     if task.currency != settings.FINTECH_CURRENCY:
         raise serializers.ValidationError({'detail': f'Tasks are paid in {settings.FINTECH_CURRENCY}.'})
-    amount = ledger.q(amount)
+    amount = q(amount)
     if amount <= 0:
         raise serializers.ValidationError({'detail': 'The amount must be more than zero.'})
     order = Order(listing=None, task=task, title=task.title, buyer=task.poster, seller=helper, amount=amount, currency=task.currency,
@@ -175,7 +182,7 @@ def request_payment(requester, payer, amount, note: str = '') -> Order:
         raise serializers.ValidationError({'detail': 'You cannot ask yourself to pay.'})
     if is_blocked_between(requester, payer):
         raise PermissionDenied('You cannot ask this person to pay.')
-    amount = ledger.q(amount)
+    amount = q(amount)
     if amount <= 0 or amount > MAX_REQUEST:
         raise serializers.ValidationError({'amount': [f'Ask for more than zero and at most {MAX_REQUEST:,.0f}.']})
     order = Order(listing=None, task=None, kind=Order.REQUEST, title=(note or '').strip()[:120] or 'Payment request', buyer=payer, seller=requester,

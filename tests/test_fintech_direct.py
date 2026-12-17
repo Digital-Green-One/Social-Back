@@ -11,7 +11,6 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from apps.fintech import ledger
 from apps.fintech.direct import claims, engine, sales
 from apps.fintech.models import FintechProfile, Order, PaymentRecord
 from apps.marketplace.models import Listing
@@ -256,14 +255,6 @@ class SellerConfirmTests(DirectCase):
 
 
 class IsolationTests(DirectCase):
-    def test_direct_orders_never_touch_the_wallet_ledger(self):
-        o = self.place()
-        sales.claim(o, self.bob, '9G7A1B2C3D', '01712345678')
-        sales.import_sms(self.amy, sms())
-        self.assertEqual(ledger.mismatches(), [])
-        self.assertEqual(ledger.balance(self.bob), 0)
-        self.assertEqual(ledger.balance(self.amy), 0)
-
     def test_database_refuses_a_second_live_direct_order_for_the_same_buyer(self):
         o = self.place()
         with self.assertRaises(IntegrityError), transaction.atomic():

@@ -209,17 +209,6 @@ class PracticeGatewayTests(Base):
         self.assertFalse(services.mark_paid(row, 'GATEWAY'))
         self.assertEqual(ledger.balance(self.amy), 0)
 
-    def test_the_wallet_can_only_be_funded_by_the_practice_provider(self):
-        """A real gateway session must never fill a practice wallet (or any wallet that is not backed by a custody provider)."""
-        with override_settings(FINTECH_ENABLED=True, **SSL):
-            r = self.ca.post('/api/fintech/topups/', {'amount': 500, 'provider': 'sslcommerz'}, format='json')
-            self.assertEqual(r.status_code, 400, r.content)
-            self.assertEqual(self.ca.post('/api/fintech/topups/', {'amount': 500, 'provider': 'fake'}, format='json').status_code, 201)
-        with override_settings(FINTECH_ENABLED=True, FINTECH_MODE='live', **SSL):
-            self.assertEqual(self.ca.post('/api/fintech/topups/', {'amount': 500, 'provider': 'sslcommerz'}, format='json').status_code, 400)
-        r = Client().post('/api/fintech/webhooks/sslcommerz/', 'tran_id=x', content_type='application/x-www-form-urlencoded')
-        self.assertEqual(r.status_code, 404)
-
 
 @override_settings(**ON, **SSL)
 class SslCommerzTests(Base):
