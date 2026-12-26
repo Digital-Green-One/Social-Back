@@ -13,6 +13,8 @@ across once (see docs/adr/0011-object-storage-and-file-kinds.md).
       S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY    optional: omit to use the platform's credential chain (an IAM role)
       S3_MEDIA_PREFIX=media        key prefix inside the bucket
       S3_CUSTOM_DOMAIN=...         optional: a CDN host in front of the bucket (public files only)
+      The standard AWS names work too: AWS_STORAGE_BUCKET_NAME, AWS_REGION, AWS_ENDPOINT_URL_S3, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+                                   (an S3_ name wins when both are set)
       S3_SIGNED_URLS=false         true: private bucket, every URL is signed and expires after S3_URL_EXPIRE seconds
       S3_URL_EXPIRE=3600
 
@@ -27,6 +29,14 @@ def _flag(value):
     return str(value or '').strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+AWS_NAMES = {'S3_BUCKET': 'AWS_STORAGE_BUCKET_NAME', 'S3_REGION': 'AWS_REGION', 'S3_ENDPOINT_URL': 'AWS_ENDPOINT_URL_S3',
+             'S3_ACCESS_KEY_ID': 'AWS_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY': 'AWS_SECRET_ACCESS_KEY'}
+
+
+def _value(env, name):
+    return (env.get(name) or env.get(AWS_NAMES.get(name, '')) or '').strip()
+
+
 def build_storages(env):
     """Return Django's STORAGES setting for the environment mapping `env` (normally os.environ)."""
     backend = (env.get('STORAGE_BACKEND') or LOCAL).strip().lower()
@@ -36,9 +46,9 @@ def build_storages(env):
     if backend != S3:
         raise RuntimeError(f'STORAGE_BACKEND must be "{LOCAL}" or "{S3}", not "{backend}"')
 
-    bucket = (env.get('S3_BUCKET') or '').strip()
+    bucket = _value(env, 'S3_BUCKET')
     if not bucket:
-        raise RuntimeError('S3_BUCKET must be set when STORAGE_BACKEND=s3')
+        raise RuntimeError('S3_BUCKET (or AWS_STORAGE_BUCKET_NAME) must be set when STORAGE_BACKEND=s3')
     signed = _flag(env.get('S3_SIGNED_URLS'))
     domain = (env.get('S3_CUSTOM_DOMAIN') or '').strip()
     if signed and domain:
@@ -55,7 +65,7 @@ def build_storages(env):
     }
     for option, var in (('region_name', 'S3_REGION'), ('endpoint_url', 'S3_ENDPOINT_URL'), ('custom_domain', 'S3_CUSTOM_DOMAIN'),
                         ('access_key', 'S3_ACCESS_KEY_ID'), ('secret_key', 'S3_SECRET_ACCESS_KEY')):
-        value = (env.get(var) or '').strip()
+        value = _value(env, var)
         if value:
             options[option] = value
     return {'default': {'BACKEND': 'storages.backends.s3.S3Storage', 'OPTIONS': options}, 'staticfiles': STATIC}
