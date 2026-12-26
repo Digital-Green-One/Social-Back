@@ -20,14 +20,15 @@ def _load_dotenv(path):
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-_load_dotenv(BASE_DIR / '.env')
+TESTING = 'test' in sys.argv
+if not TESTING:                 # the suite must give the same result whatever this machine's .env says
+    _load_dotenv(BASE_DIR / '.env')
 
 
 def env_list(name, default=''):
     return [x.strip() for x in os.environ.get(name, default).split(',') if x.strip()]
 
 
-TESTING = 'test' in sys.argv
 DEBUG = os.environ.get('DEBUG', 'true').lower() == 'true'
 SECRET_KEY = os.environ.get('SECRET_KEY', '')
 if not SECRET_KEY:
@@ -109,6 +110,7 @@ if os.environ.get('DB_ENGINE', 'sqlite') == 'postgres':
         'PASSWORD': os.environ.get('DB_PASSWORD', ''),
         'HOST': os.environ.get('DB_HOST', 'localhost'),
         'PORT': os.environ.get('DB_PORT', '5432'),
+        'DISABLE_SERVER_SIDE_CURSORS': True,       # they break behind a transaction pooler (Neon's -pooler host, PgBouncer)
     }}
 else:
     # IMMEDIATE: a transaction takes SQLite's write lock when it starts and waits its turn (up to `timeout`), instead of failing with "database
