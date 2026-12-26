@@ -5,7 +5,7 @@ from django.test import override_settings
 from apps.credits import ledger
 from apps.credits.models import TopUp
 from apps.fintech.models import Order
-from apps.marketplace.models import Listing
+from apps.marketplace.models import Listing, Offer
 from apps.notifications.models import Notification
 
 from .base import Base, png
@@ -79,7 +79,9 @@ class RefundTests(Base):
 
     def test_a_listing_sold_to_someone_else_stays_sold(self):
         pid, oid = self.paid_order()
-        Listing.objects.filter(post_id=pid).update(sold_to=self.cat)                  # e.g. sold to another buyer in person
+        Offer.objects.create(listing=Listing.objects.get(post_id=pid), buyer=self.cat, amount=4000, status=Offer.CLOSED)      # cat dealt with amy too
+        r = self.ca.patch(f'/api/marketplace/listings/{pid}/', {'status': 'sold', 'sold_to': self.cat.pk}, format='json')     # sold to another buyer in person
+        self.assertEqual(r.status_code, 200, r.content)
         self.refund(oid)
         li = Listing.objects.get(post_id=pid)
         self.assertEqual((li.status, li.sold_to), ('sold', self.cat))

@@ -18,6 +18,7 @@ class Listing(models.Model):
     location = models.CharField(max_length=100, blank=True)
     city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES
     status = models.CharField(max_length=10, choices=[(AVAILABLE, AVAILABLE), (SOLD, SOLD)], default=AVAILABLE)
+    quantity = models.PositiveIntegerField(default=1)       # how many are left; 0 exactly when the listing is sold
     # Who bought it, chosen by the seller when marking it sold (None: sold elsewhere or not said). A confirmed buyer can leave a
     # "verified purchase" review without having to chat first (see reviews/services.py).
     sold_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='purchases')

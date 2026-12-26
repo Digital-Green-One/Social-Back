@@ -89,7 +89,7 @@ class PublicListingView(PublicView):
         post = get_object_or_404(public_posts().filter(kind=Post.LISTING), pk=pk)
         li = post.listing
         return Response({'type': 'listing', 'id': post.pk, 'title': li.title, 'description': snippet(post.content), 'text': post.content,
-                         'price': str(li.price), 'currency': li.currency, 'status': li.status, 'condition': li.condition,
+                         'price': str(li.price), 'currency': li.currency, 'status': li.status, 'quantity': li.quantity, 'condition': li.condition,
                          'category': li.category, 'location': li.location, 'city': li.city, 'image': first_image(post), 'images': images(post),
                          'seller': _person(post.author), 'created_at': post.created_at})
 

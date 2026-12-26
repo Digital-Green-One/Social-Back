@@ -21,7 +21,7 @@ def listing_dict(post):
     if not listing:
         return None
     return {'title': listing.title, 'price': str(listing.price), 'currency': listing.currency,
-            'category': listing.category, 'condition': listing.condition, 'location': listing.location, 'city': listing.city,
+            'category': listing.category, 'condition': listing.condition, 'location': listing.location, 'city': listing.city, 'quantity': listing.quantity,
             'status': listing.status}
 
 

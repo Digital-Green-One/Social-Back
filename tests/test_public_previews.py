@@ -37,7 +37,7 @@ class PublicPreviewTests(Base):
     def test_only_what_a_card_needs_is_returned(self):
         d = self.anon.get(f'/api/public/listings/{self.listing()}/').data
         self.assertEqual(set(d), {'type', 'id', 'title', 'description', 'price', 'currency', 'status', 'condition', 'category', 'location',
-                                  'image', 'seller', 'created_at', 'text', 'city', 'images'})
+                                  'image', 'seller', 'created_at', 'text', 'city', 'images', 'quantity'})
         self.assertEqual(set(d['seller']), {'username', 'name', 'avatar'}, 'no email, id or contact details')
         self.assertEqual(set(self.anon.get('/api/public/users/amy/').data), {'username', 'name', 'avatar', 'bio'})
 

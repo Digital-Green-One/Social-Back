@@ -61,6 +61,7 @@ class Order(models.Model):
     evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | HANDOVER_CODE | SELLER_CONFIRMED
     courier = models.CharField(max_length=40, blank=True)          # direct sales: how it was sent (the seller's word)
     tracking_id = models.CharField(max_length=40, blank=True)
+    took_stock = models.BooleanField(default=False)                 # this sale took one off the listing's quantity: a refund puts it back
     received_at = models.DateTimeField(null=True, blank=True)       # direct sales: when the buyer said it arrived
     code_tries = models.PositiveSmallIntegerField(default=0)       # wrong handover codes the seller has typed (locked at MAX_CODE_TRIES)
     paid_at = models.DateTimeField(null=True, blank=True)

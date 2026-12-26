@@ -92,7 +92,7 @@ class ListingListCreateView(APIView):
             raise serializers.ValidationError({'media': ['Listings accept photos only.']})
         post = Post.objects.create(author=request.user, kind=Post.LISTING, privacy=Post.PUBLIC, content=d['description'].strip())
         Listing.objects.create(post=post, title=d['title'], price=d['price'], currency=d.get('currency', settings.DEFAULT_CURRENCY),
-                               category=d['category'], condition=d['condition'], location=d['location'].strip(), city=d['city'])
+                               category=d['category'], condition=d['condition'], location=d['location'].strip(), city=d['city'], quantity=d['quantity'])
         save_media(post, files, kinds)
         flagged = check_post(post)
         if not flagged:                                  # a listing the spam filter flagged is not announced to people watching for one
@@ -110,6 +110,7 @@ class ListingDetailView(APIView):
             Listing.objects.filter(pk=post.listing.pk).update(view_count=F('view_count') + 1)
         return Response({**serialize_post(request, post_id), 'deal': offer_rules.deal_info(post.listing, request.user)})
 
+    @transaction.atomic
     def patch(self, request, post_id):
         post = self._get(request, post_id)
         if post.author_id != request.user.pk:
@@ -117,7 +118,7 @@ class ListingDetailView(APIView):
         s = ListingUpdateSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
-        listing = post.listing
+        listing = Listing.objects.select_for_update().get(pk=post.listing.pk)       # a payment may be taking one off the stock right now
         was_status, was_price, was_buyer = listing.status, listing.price, listing.sold_to_id
         if d.get('currency', listing.currency) != listing.currency and (listing.offers.exists() or listing.fintech_orders.exists()):
             raise serializers.ValidationError({'currency': ['The currency cannot change once there are offers or payments on this listing.']})
@@ -134,6 +135,14 @@ class ListingDetailView(APIView):
             listing.sold_to = buyer
         elif listing.status == Listing.AVAILABLE:
             listing.sold_to = None                       # back on sale: nobody has bought it
+        if listing.status == Listing.SOLD:
+            if 'quantity' in d:
+                raise serializers.ValidationError({'quantity': ['Put the listing back on sale to change how many are left.']})
+            listing.quantity = 0
+            if was_status == Listing.AVAILABLE or listing.sold_to_id != was_buyer:
+                listing.fintech_orders.filter(took_stock=True).update(took_stock=False)      # closed by hand: a later refund does not reopen it
+        else:
+            listing.quantity = d.get('quantity') or listing.quantity or 1
         listing.save()
         if listing.status == Listing.SOLD:               # nothing left to answer once it is sold
             listing.offers.filter(status=Offer.PENDING).update(status=Offer.CLOSED)

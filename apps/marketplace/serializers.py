@@ -7,6 +7,9 @@ from apps.core.places import CITIES
 from .models import Listing
 
 
+MAX_QUANTITY = 9999
+
+
 class ListingInputSerializer(serializers.Serializer):
     title = serializers.CharField(max_length=120)
     price = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0'))
@@ -15,6 +18,7 @@ class ListingInputSerializer(serializers.Serializer):
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], default='good')
     location = serializers.CharField(max_length=100, required=False, allow_blank=True, default='')
     city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True, default='')
+    quantity = serializers.IntegerField(min_value=1, max_value=MAX_QUANTITY, required=False, default=1)
     description = serializers.CharField(max_length=5000, required=False, allow_blank=True, default='')
     media = serializers.ListField(child=serializers.FileField(), required=False, max_length=10)
 
@@ -33,6 +37,7 @@ class ListingUpdateSerializer(serializers.Serializer):
     condition = serializers.ChoiceField(choices=[c[0] for c in Listing.CONDITIONS], required=False)
     location = serializers.CharField(max_length=100, required=False, allow_blank=True)
     city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True)
+    quantity = serializers.IntegerField(min_value=1, max_value=MAX_QUANTITY, required=False)       # how many are left
     description = serializers.CharField(max_length=5000, required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=[Listing.AVAILABLE, Listing.SOLD], required=False)
     # With status sold: who bought it (a user id), or null for "sold elsewhere". Must be someone who dealt with the seller.

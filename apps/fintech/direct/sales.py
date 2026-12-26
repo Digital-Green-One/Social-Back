@@ -121,6 +121,7 @@ def _live(listing, buyer):
 
 def place(listing: Listing, buyer) -> Order:
     """Start (or return) the buyer's direct order for this listing. Idempotent; a renegotiated price starts a fresh order."""
+    # shortcut: one item per order and one live order per buyer and listing, add an order quantity when buyers want several
     require_enabled()
     why = refusal(listing, buyer)
     if why:
@@ -301,9 +302,10 @@ def refund(order: Order, seller) -> Order:
         o.save(update_fields=['status', 'refunded_at', 'updated_at'])
         if o.listing_id is not None:
             listing = Listing.objects.select_for_update().get(pk=o.listing_id)
-            if listing.sold_to_id == o.buyer_id:             # a listing sold to someone else stays theirs
+            if o.took_stock or (listing.status == Listing.SOLD and listing.sold_to_id == o.buyer_id):      # one is back; a listing the seller sold to someone else stays theirs
+                listing.quantity += 1
                 listing.status, listing.sold_to = Listing.AVAILABLE, None
-                listing.save(update_fields=['status', 'sold_to'])
+                listing.save(update_fields=['quantity', 'status', 'sold_to'])
             notify(o.buyer, o.seller, 'payment_refunded', post=listing.post)
         else:
             notify(o.buyer, o.seller, 'payment_refunded')
@@ -369,7 +371,8 @@ def _invite_reviews(o: Order) -> None:
 
 
 def _complete(o: Order, evidence: str) -> None:
-    """Caller holds the order lock and checked it is AWAITING. Marks it paid and the listing sold to this buyer, and tells both people."""
+    """Caller holds the order lock and checked it is AWAITING. Marks it paid, takes one off the listing's stock (the last one
+    sells the listing to this buyer), and tells both people."""
     o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
     o.save(update_fields=['status', 'paid_at', 'evidence', 'updated_at'])
     seller, buyer = o.seller, o.buyer
@@ -388,8 +391,13 @@ def _complete(o: Order, evidence: str) -> None:
         return
     listing = Listing.objects.select_for_update().get(pk=o.listing_id)
     if listing.status == Listing.AVAILABLE:
-        listing.status, listing.sold_to = Listing.SOLD, buyer
-        listing.save(update_fields=['status', 'sold_to'])
+        o.took_stock = True
+        o.save(update_fields=['took_stock'])
+        listing.quantity -= 1
+        if listing.quantity == 0:
+            listing.status, listing.sold_to = Listing.SOLD, buyer
+        listing.save(update_fields=['quantity', 'status', 'sold_to'])
+    if o.took_stock and listing.status == Listing.SOLD:              # the last one
         listing.offers.filter(status=Offer.PENDING).update(status=Offer.CLOSED)
         notify_many(SavedPost.objects.filter(post=listing.post).exclude(user_id=buyer.pk).values_list('user_id', flat=True),
                     seller, 'listing_sold', post=listing.post)
@@ -399,7 +407,8 @@ def _complete(o: Order, evidence: str) -> None:
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
     _invite_reviews(o)
     chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed{_evidence_phrase(o.evidence)}.')
-    Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)   # sold: others' open orders are moot
+    if listing.status == Listing.SOLD:                                # none left: others' open orders are moot
+        Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)
 
 
 class OrderSource(engine.Source):
