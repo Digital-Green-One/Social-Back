@@ -14,7 +14,7 @@ from . import phone, sales
 
 
 def _lock(order: Order) -> Order:
-    return Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+    return Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
 
 
 def _check_open(o: Order) -> None:

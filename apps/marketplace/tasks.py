@@ -23,7 +23,7 @@ MAX_AMOUNT = Decimal('9999999999.99')
 
 
 def _lock(task_id: int) -> Task:
-    return Task.objects.select_for_update().select_related('poster', 'helper').get(pk=task_id)
+    return Task.objects.select_for_update(of=('self',)).select_related('poster', 'helper').get(pk=task_id)
 
 
 MAX_SKILLS, MAX_SKILL_LEN = 5, 24

@@ -211,7 +211,7 @@ def confirm_with_code(order: Order, seller, code: str) -> Order:
     require_enabled()
     code = re.sub(r'\D', '', str(code))
     with transaction.atomic():
-        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        o = Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
         if o.seller_id != seller.pk:
             raise PermissionDenied('Only the seller can enter the handover code.')
         if o.funding != Order.DIRECT or o.status != Order.AWAITING:
@@ -238,7 +238,7 @@ def claim(order: Order, buyer, trx_id: str, sender_phone: str) -> Order:
     except ValueError as e:
         raise serializers.ValidationError({'detail': str(e)})
     with transaction.atomic():
-        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        o = Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
         if o.buyer_id != buyer.pk:
             raise PermissionDenied()
         if o.funding != Order.DIRECT or o.status != Order.AWAITING:
@@ -259,7 +259,7 @@ def confirm_by_seller(order: Order, seller) -> Order:
     """The seller says the money arrived. Settles the order, recorded as the seller's word (no payment record behind it)."""
     require_enabled()
     with transaction.atomic():
-        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        o = Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
         if o.seller_id != seller.pk:
             raise PermissionDenied('Only the seller can confirm a payment.')
         if o.funding != Order.DIRECT or o.status != Order.AWAITING:
@@ -289,7 +289,7 @@ def refund(order: Order, seller) -> Order:
     longer its "verified purchase". Idempotent."""
     require_enabled()
     with transaction.atomic():
-        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
+        o = Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').get(pk=order.pk)
         if o.seller_id != seller.pk:
             raise PermissionDenied('Only the seller can record a refund.')
         if o.funding != Order.DIRECT:
@@ -324,7 +324,7 @@ def remind_unclaimed(hours: int | None = None) -> int:
     for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', reminded_at__isnull=True,
                                         task__isnull=True, created_at__lt=cutoff).exclude(kind=Order.REQUEST).values_list('pk', flat=True)):
         with transaction.atomic():
-            o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
+            o = Order.objects.select_for_update(of=('self',)).select_related('buyer', 'seller', 'listing__post').get(pk=pk)
             if o.status != Order.AWAITING or o.claimed_trx_id or o.reminded_at:
                 continue
             o.reminded_at = timezone.now()
@@ -345,7 +345,7 @@ def expire_unclaimed(days: int | None = None) -> int:
     for pk in list(Order.objects.filter(funding=Order.DIRECT, status=Order.AWAITING, claimed_trx_id='', task__isnull=True,
                                         created_at__lt=cutoff).values_list('pk', flat=True)):
         with transaction.atomic():
-            o = Order.objects.select_for_update().select_related('buyer', 'seller', 'listing__post').get(pk=pk)
+            o = Order.objects.select_for_update(of=('self',)).select_related('buyer', 'seller', 'listing__post').get(pk=pk)
             if o.status != Order.AWAITING or o.claimed_trx_id:          # it changed since we looked
                 continue
             o.status = Order.CANCELLED
@@ -419,7 +419,7 @@ class OrderSource(engine.Source):
         return [matcher.OrderView(o.pk, o.ref, o.claimed_phone, o.claimed_trx_id, o.amount, o.created_at) for o in qs]
 
     def settle(self, pk: int, rec: PaymentRecord) -> bool:
-        o = Order.objects.select_for_update().select_related('seller', 'buyer', 'listing__post').filter(pk=pk, seller_id=rec.seller_id).first()
+        o = Order.objects.select_for_update(of=('self',)).select_related('seller', 'buyer', 'listing__post').filter(pk=pk, seller_id=rec.seller_id).first()
         if o is None or o.status != Order.AWAITING or o.funding != Order.DIRECT:
             return False
         if rec.amount != o.amount:                      # never settle for a different amount than we asked for

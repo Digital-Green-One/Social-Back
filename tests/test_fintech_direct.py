@@ -47,7 +47,7 @@ class DirectCase(Base):
         return r.data['id']
 
     def listing(self, lid=None):
-        return Listing.objects.get(pk=lid or self.lid)
+        return Listing.objects.get(post_id=lid or self.lid)
 
     def place(self, buyer=None, lid=None):
         return sales.place(self.listing(lid), buyer or self.bob)
@@ -247,7 +247,7 @@ class SellerConfirmTests(DirectCase):
 
     def test_a_renegotiated_price_starts_a_fresh_order(self):
         o = self.place()
-        Listing.objects.filter(pk=self.lid).update(price=D('4500'))
+        Listing.objects.filter(post_id=self.lid).update(price=D('4500'))
         n = self.place()
         self.assertNotEqual(n.pk, o.pk)
         self.assertEqual(n.amount, D('4500.00'))

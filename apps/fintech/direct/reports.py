@@ -54,7 +54,7 @@ def resolve(report: OrderReport, staff, note: str) -> OrderReport:
     if not note:
         raise serializers.ValidationError({'note': ['Write down what you found or did.']})
     with transaction.atomic():
-        r = OrderReport.objects.select_for_update().select_related('order__listing__post', 'reporter').get(pk=report.pk)
+        r = OrderReport.objects.select_for_update(of=('self',)).select_related('order__listing__post', 'reporter').get(pk=report.pk)
         if r.resolved:
             raise serializers.ValidationError({'detail': 'This report is already resolved.'})
         r.resolved, r.resolution_note, r.resolved_by, r.resolved_at = True, note[:500], staff, timezone.now()
