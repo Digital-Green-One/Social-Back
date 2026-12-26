@@ -59,6 +59,10 @@ class Order(models.Model):
     claimed_phone = models.CharField(max_length=11, blank=True)
     claim_changes = models.PositiveSmallIntegerField(default=0)
     evidence = models.CharField(max_length=20, blank=True)         # PAYMENT_RECORD | HANDOVER_CODE | SELLER_CONFIRMED
+    # listing sales: where the buyer wants it sent (blank: they meet). Personal: only the order's buyer and seller ever see it
+    delivery_name = models.CharField(max_length=80, blank=True)
+    delivery_phone = models.CharField(max_length=11, blank=True)
+    delivery_address = models.CharField(max_length=300, blank=True)
     courier = models.CharField(max_length=40, blank=True)          # direct sales: how it was sent (the seller's word)
     tracking_id = models.CharField(max_length=40, blank=True)
     took_stock = models.BooleanField(default=False)                 # this sale took one off the listing's quantity: a refund puts it back

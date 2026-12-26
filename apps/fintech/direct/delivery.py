@@ -1,4 +1,4 @@
-"""After a direct sale is settled: the seller says it was sent (optionally with a courier and a tracking number) and the buyer says it arrived.
+"""The delivery of a direct sale: the buyer can say where to send it; once it is settled the seller says it was sent (optionally with a courier and a tracking number) and the buyer says it arrived.
 Nothing here moves money. It gives a sale a visible journey, and a "received" the buyer chose to give. Jobs (tasks) have no delivery."""
 from django.db import transaction
 from django.utils import timezone
@@ -10,7 +10,7 @@ from apps.notifications.services import notify
 
 from apps.fintech.models import Order
 
-from . import sales
+from . import phone, sales
 
 
 def _lock(order: Order) -> Order:
@@ -26,6 +26,35 @@ def _check_open(o: Order) -> None:
         raise serializers.ValidationError({'detail': 'A job has no delivery. It is closed with the handover code.'})
     if o.status != Order.PAID:
         raise serializers.ValidationError({'detail': 'The delivery can be recorded once the sale is settled.' if o.status == Order.AWAITING else f'This order is {o.status}.'})
+
+
+def can_set_address(o: Order, user) -> bool:
+    return (o.buyer_id == user.pk and o.funding == Order.DIRECT and not o.task_id and o.kind != Order.REQUEST
+            and o.status in (Order.AWAITING, Order.PAID) and not o.shipped_at and not o.received_at)
+
+
+def set_address(order: Order, buyer, name: str, phone_no: str, address: str) -> Order:
+    """The buyer says where to send it, until it is sent. All blank removes it."""
+    sales.require_enabled()
+    name, address = name.strip(), address.strip()
+    if name or phone_no.strip() or address:
+        if not (name and address):
+            raise serializers.ValidationError({'detail': 'Give a name, a phone number and an address.'})
+        try:
+            phone_no = phone.normalize(phone_no)
+        except ValueError as e:
+            raise serializers.ValidationError({'detail': str(e)})
+    with transaction.atomic():
+        o = _lock(order)
+        if o.buyer_id != buyer.pk:
+            raise PermissionDenied('Only the buyer can give the delivery address.')
+        if not can_set_address(o, buyer):
+            raise serializers.ValidationError({'detail': 'The delivery address can no longer be changed.'})
+        o.delivery_name, o.delivery_phone, o.delivery_address = name, phone_no.strip(), address
+        o.save(update_fields=['delivery_name', 'delivery_phone', 'delivery_address', 'updated_at'])
+        if address:                                     # said in the chat without the address itself
+            chat.direct_notice(o.buyer, o.seller, o.buyer, f'The buyer gave a delivery address for “{o.title}”. The seller can see it on the order.')
+    return o
 
 
 def ship(order: Order, seller, courier: str, tracking_id: str) -> Order:

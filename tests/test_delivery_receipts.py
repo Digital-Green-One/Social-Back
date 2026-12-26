@@ -28,6 +28,43 @@ class DeliveryTests(Base):
     def url(self, oid, what):
         return f'/api/fintech/direct/orders/{oid}/{what}/'
 
+    # ---- where to send it
+    ADDRESS = {'name': 'Bob B', 'phone': '+88 01711-111111', 'address': 'House 5, Road 2, Dhanmondi, Dhaka'}
+
+    def test_the_buyer_gives_an_address_and_only_the_two_of_them_see_it(self):
+        oid = self.sale(settle=False)
+        self.assertIsNone(self.ca.get(f'/api/fintech/direct/orders/{oid}/').data['delivery'])
+        r = self.cb.post(self.url(oid, 'address'), self.ADDRESS, format='json')
+        want = {**self.ADDRESS, 'phone': '01711111111'}
+        self.assertEqual((r.status_code, r.data['delivery']), (200, want), r.content)
+        self.assertEqual(self.ca.get(f'/api/fintech/direct/orders/{oid}/').data['delivery'], want)
+        self.assertEqual(self.cc.get(f'/api/fintech/direct/orders/{oid}/').status_code, 404)
+        self.assertEqual(self.cc.post(self.url(oid, 'address'), self.ADDRESS, format='json').status_code, 404)
+        self.assertEqual(self.ca.post(self.url(oid, 'address'), self.ADDRESS, format='json').status_code, 403)       # not the seller's to change
+        self.assertFalse(self.ca.get(f'/api/fintech/direct/orders/{oid}/').data['actions']['address'])
+        self.assertNotIn('Dhanmondi', str(self.ca.get('/api/notifications/').data))
+
+    def test_a_half_filled_address_is_refused_and_blank_removes_it(self):
+        oid = self.sale()
+        for bad in ({**self.ADDRESS, 'phone': '123'}, {**self.ADDRESS, 'name': ' '}, {**self.ADDRESS, 'address': ''}, {'phone': '01711111111'}):
+            self.assertEqual(self.cb.post(self.url(oid, 'address'), bad, format='json').status_code, 400, bad)
+        self.cb.post(self.url(oid, 'address'), self.ADDRESS, format='json')
+        r = self.cb.post(self.url(oid, 'address'), {}, format='json')
+        self.assertEqual((r.data['delivery'], Order.objects.get(pk=oid).delivery_phone), (None, ''))
+
+    def test_the_address_is_fixed_once_sent_and_hidden_once_the_deal_is_off(self):
+        sent = self.sale()
+        self.cb.post(self.url(sent, 'address'), self.ADDRESS, format='json')
+        self.ca.post(self.url(sent, 'ship'), {}, format='json')
+        self.assertEqual(self.cb.post(self.url(sent, 'address'), {}, format='json').status_code, 400)
+        self.ca.post(self.url(sent, 'refund'))
+        self.assertIsNone(self.ca.get(f'/api/fintech/direct/orders/{sent}/').data['delivery'])
+        dropped = self.sale(settle=False, title='Lamp')
+        self.cb.post(self.url(dropped, 'address'), self.ADDRESS, format='json')
+        self.cb.post(self.url(dropped, 'cancel'))
+        self.assertIsNone(self.ca.get(f'/api/fintech/direct/orders/{dropped}/').data['delivery'])
+        self.assertEqual(self.cb.post(self.url(dropped, 'address'), self.ADDRESS, format='json').status_code, 400)
+
     # ---- delivery
     def test_the_seller_records_it_was_sent_and_the_buyer_is_told(self):
         oid = self.sale()

@@ -15,6 +15,7 @@ urlpatterns = [
     path('orders/<int:pk>/claim/', v.ClaimView.as_view()),
     path('orders/<int:pk>/confirm/', v.ConfirmView.as_view()),
     path('orders/<int:pk>/handover/', v.HandoverView.as_view()),
+    path('orders/<int:pk>/address/', v.AddressView.as_view()),
     path('orders/<int:pk>/ship/', v.ShipView.as_view()),
     path('orders/<int:pk>/receive/', v.ReceiveView.as_view()),
     path('orders/<int:pk>/receipt/', v.ReceiptView.as_view()),

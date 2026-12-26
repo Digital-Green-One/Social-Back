@@ -13,7 +13,7 @@ from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
 from . import claims, dashboard, delivery, engine, keys, receipts, reports, sales
-from .serializers import ClaimInput, HandoverInput, ShipInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+from .serializers import AddressInput, ClaimInput, HandoverInput, ShipInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
 def _ser(request, orders, many=False):
@@ -122,6 +122,17 @@ class HandoverView(APIView):
         ser = HandoverInput(data=request.data)
         ser.is_valid(raise_exception=True)
         o = sales.confirm_with_code(_order_for(request, pk), request.user, ser.validated_data['code'])
+        return Response(_ser(request, _order_for(request, o.pk)))
+
+
+class AddressView(APIView):
+    """The buyer says where to send it (all blank removes it)."""
+
+    def post(self, request, pk):
+        ser = AddressInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        d = ser.validated_data
+        o = delivery.set_address(_order_for(request, pk), request.user, d['name'], d['phone'], d['address'])
         return Response(_ser(request, _order_for(request, o.pk)))
 
 

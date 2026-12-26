@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.accounts.serializers import MiniUserSerializer
 from apps.fintech.models import Order, OrderReport
 
-from . import sales
+from . import delivery, sales
 
 
 class DirectOrderSerializer(serializers.ModelSerializer):
@@ -17,12 +17,13 @@ class DirectOrderSerializer(serializers.ModelSerializer):
     pay_to = serializers.SerializerMethodField()
     you = serializers.SerializerMethodField()
     handover_code = serializers.SerializerMethodField()
+    delivery = serializers.SerializerMethodField()
     actions = serializers.SerializerMethodField()
 
     class Meta:
         model = Order
         fields = ['id', 'ref', 'kind', 'listing_id', 'task_id', 'title', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
-                  'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
+                  'delivery', 'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
     def get_listing_id(self, o):
@@ -38,6 +39,12 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         """Only the buyer, only while the order is open: the seller must hear it from them."""
         return sales.handover_code(o) if o.status == Order.AWAITING and self.context['request'].user.pk == o.buyer_id else None
 
+    def get_delivery(self, o):
+        """Where to send it, for the two people on the order, only while the deal stands (not once cancelled or refunded)."""
+        if not o.delivery_address or o.status not in (Order.AWAITING, Order.PAID) or self.context['request'].user.pk not in (o.buyer_id, o.seller_id):
+            return None
+        return {'name': o.delivery_name, 'phone': o.delivery_phone, 'address': o.delivery_address}
+
     def get_you(self, o):
         return 'buyer' if self.context['request'].user.pk == o.buyer_id else 'seller'
 
@@ -47,6 +54,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
         return {'claim': waiting and uid == o.buyer_id, 'cancel': waiting and uid == o.buyer_id, 'confirm': waiting and uid == o.seller_id,
                 'handover': waiting and uid == o.seller_id and o.code_tries < sales.MAX_CODE_TRIES,
                 'refund': o.status == Order.PAID and uid == o.seller_id,
+                'address': delivery.can_set_address(o, self.context['request'].user),
                 'ship': o.status == Order.PAID and uid == o.seller_id and not o.task_id and o.kind != Order.REQUEST and not o.received_at,
                 'receive': o.status == Order.PAID and uid == o.buyer_id and not o.task_id and o.kind != Order.REQUEST and not o.received_at,
                 'receipt': o.status in (Order.PAID, Order.REFUNDED),
@@ -65,6 +73,12 @@ class ClaimInput(serializers.Serializer):
 
 class HandoverInput(serializers.Serializer):
     code = serializers.CharField(max_length=12)
+
+
+class AddressInput(serializers.Serializer):
+    name = serializers.CharField(max_length=80, required=False, allow_blank=True, default='')
+    phone = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+    address = serializers.CharField(max_length=300, required=False, allow_blank=True, default='')
 
 
 class ShipInput(serializers.Serializer):
