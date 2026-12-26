@@ -1,8 +1,9 @@
 """Link previews: what a shared link may show to someone who is not signed in.
 
 When a link to a listing, post or profile is pasted into a chat app or a search engine, the program that fetches it has no account.
-The web pages call these endpoints on its behalf to fill the page's title and picture tags. Only the least that makes a good card is
-returned, and only for things that are public to anyone:
+The web pages call these endpoints on its behalf to fill the page's title and picture tags. A listing also has a page a visitor can read
+without an account, so it returns the whole advert (text and photos). Only what those need is returned, and only for things that are
+public to anyone:
 
   * a post, reel or listing that is public, personal (not in a group), not hidden by a moderator, by an active member;
   * a member's name, username, bio and photo.
@@ -63,11 +64,12 @@ def public_posts():
             .exclude(kind=Post.SHARE).select_related('author', 'listing').prefetch_related('media'))
 
 
+def images(post):
+    return [_url(m.file) for m in post.media.all() if m.type == PostMedia.IMAGE]       # prefetched, ordered by position
+
+
 def first_image(post):
-    for m in post.media.all():                       # prefetched, ordered by position
-        if m.type == PostMedia.IMAGE:
-            return _url(m.file)
-    return None
+    return next(iter(images(post)), None)
 
 
 class PublicPostView(PublicView):
@@ -86,9 +88,9 @@ class PublicListingView(PublicView):
     def get(self, request, pk):
         post = get_object_or_404(public_posts().filter(kind=Post.LISTING), pk=pk)
         li = post.listing
-        return Response({'type': 'listing', 'id': post.pk, 'title': li.title, 'description': snippet(post.content),
+        return Response({'type': 'listing', 'id': post.pk, 'title': li.title, 'description': snippet(post.content), 'text': post.content,
                          'price': str(li.price), 'currency': li.currency, 'status': li.status, 'condition': li.condition,
-                         'category': li.category, 'location': li.location, 'image': first_image(post),
+                         'category': li.category, 'location': li.location, 'city': li.city, 'image': first_image(post), 'images': images(post),
                          'seller': _person(post.author), 'created_at': post.created_at})
 
 

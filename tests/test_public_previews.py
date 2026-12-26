@@ -37,9 +37,15 @@ class PublicPreviewTests(Base):
     def test_only_what_a_card_needs_is_returned(self):
         d = self.anon.get(f'/api/public/listings/{self.listing()}/').data
         self.assertEqual(set(d), {'type', 'id', 'title', 'description', 'price', 'currency', 'status', 'condition', 'category', 'location',
-                                  'image', 'seller', 'created_at'})
+                                  'image', 'seller', 'created_at', 'text', 'city', 'images'})
         self.assertEqual(set(d['seller']), {'username', 'name', 'avatar'}, 'no email, id or contact details')
         self.assertEqual(set(self.anon.get('/api/public/users/amy/').data), {'username', 'name', 'avatar', 'bio'})
+
+    def test_a_listing_can_be_read_in_full_without_signing_in(self):
+        text = 'word ' * 100
+        pid = self.listing(description=text, media=[png(), png('b.png')], city='Dhaka')
+        d = self.anon.get(f'/api/public/listings/{pid}/').data
+        self.assertEqual((d['text'], d['city'], len(d['images']), d['images'][0]), (text.strip(), 'Dhaka', 2, d['image']))
 
     def test_a_sold_listing_still_has_a_card(self):
         pid = self.listing()
