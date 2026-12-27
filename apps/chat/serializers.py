@@ -1,7 +1,9 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from apps.accounts.serializers import MiniUserSerializer
+from apps.core.uploads import sanitize_image, validate_image_file
 
 from .models import Message
 
@@ -9,11 +11,15 @@ from .models import Message
 class MessageSerializer(serializers.ModelSerializer):
     sender = MiniUserSerializer(read_only=True)
     about = serializers.SerializerMethodField()
+    image = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
-        fields = ['id', 'conversation', 'kind', 'sender', 'content', 'about', 'order_id', 'created_at']
+        fields = ['id', 'conversation', 'kind', 'sender', 'content', 'image', 'about', 'order_id', 'created_at']
         read_only_fields = fields
+
+    def get_image(self, obj):
+        return obj.image.url if obj.image else None
 
     def get_about(self, obj):
         """Listing card shown above the message. Needs select_related('about_post__listing') + prefetch('about_post__media')."""
@@ -43,11 +49,18 @@ class SplitBillInput(serializers.Serializer):
 
 
 class MessageInputSerializer(serializers.Serializer):
-    content = serializers.CharField(max_length=3000)
+    content = serializers.CharField(max_length=3000, required=False, allow_blank=True, default='')
+    image = serializers.FileField(required=False)
     post_id = serializers.IntegerField(required=False, allow_null=True, default=None)
 
-    def validate_content(self, v):
-        v = v.strip()
-        if not v:
-            raise serializers.ValidationError('Message cannot be empty.')
-        return v
+    def validate_image(self, f):
+        try:
+            return sanitize_image(validate_image_file(f))
+        except DjangoValidationError as e:
+            raise serializers.ValidationError(e.messages)
+
+    def validate(self, d):
+        d['content'] = d['content'].strip()
+        if not d['content'] and not d.get('image'):
+            raise serializers.ValidationError({'content': ['Message cannot be empty.']})
+        return d

@@ -3,6 +3,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.core.uploads import UploadTo
+
 
 class Conversation(models.Model):
     """A direct (1:1) conversation or a group chat.
@@ -52,7 +54,8 @@ class Message(models.Model):
 
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='messages')
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
-    content = models.TextField(max_length=3000)
+    content = models.TextField(max_length=3000)                       # blank only when there is a photo
+    image = models.FileField(upload_to=UploadTo('chat'), blank=True)    # shortcut: one photo per message, add a MessageMedia table when people ask for albums
     # Optional listing this message is about ("Is this still available?"). SET_NULL: the chat outlives the listing.
     about_post = models.ForeignKey('posts.Post', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     # 'system' = a notice the server writes ("Amy added Bob"); `sender` is whoever did it. Clients can never create one,

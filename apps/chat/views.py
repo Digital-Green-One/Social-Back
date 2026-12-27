@@ -71,7 +71,7 @@ def serialize_conversations(participations, me, detail=False):
             'kind': conv.kind,
             'name': conv.name,
             'user': MiniUserSerializer(others[0].user).data if conv.kind == Conversation.DIRECT and others else None,
-            'last_message': {'id': last.id, 'content': last.content, 'sender_id': last.sender_id, 'sender_name': last.sender.full_name,
+            'last_message': {'id': last.id, 'content': last.content or ('📷 Photo' if last.image else ''), 'sender_id': last.sender_id, 'sender_name': last.sender.full_name,
                              'kind': last.kind, 'created_at': last.created_at} if last else None,
             'unread_count': p.unread,
             'updated_at': conv.updated_at,
@@ -197,7 +197,7 @@ class MessageListCreateView(APIView):
                 raise serializers.ValidationError({'post_id': ['That listing is not available.']})
         with transaction.atomic():
             msg = Message.objects.create(conversation_id=pk, sender=request.user, content=s.validated_data['content'],
-                                         about_post=about)
+                                         image=s.validated_data.get('image', ''), about_post=about)
             Conversation.objects.filter(pk=pk).update(updated_at=timezone.now())
             # Sending implies you have read everything up to your own message.
             Participant.objects.filter(conversation_id=pk, user=request.user).update(last_read_id=msg.id)

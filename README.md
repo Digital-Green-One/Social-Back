@@ -98,6 +98,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - **Moderator hide** is a flag (`Post.is_hidden`): the post stays visible to its author only; works for group posts; reversible.
 - **Automatic spam filter** (`apps/moderation/spam.py`): duplicate floods, link dumps, new-account link bursts → files a report with `reporter = null`.
 - **Blocking** (`apps/friends`): symmetric and silent; hides posts, comments, stories, profiles, search results, chat and notifications both ways.
+- **Photos in chat**: a message can carry one photo, checked and stripped of location data like every other upload; deleting the message deletes the file. The file address is random but not signed, like all media here: anyone who has the link can open it. Adds `chat.0007`.
 - **Privacy**: photos are re-encoded on upload (EXIF/GPS removed); private chat messages are not in the Django admin.
 - **Abuse limits**: writes 120/min per user, auth endpoints 30/min per IP (`WRITE_THROTTLE`, `AUTH_THROTTLE`), 100 MB total uploads per post.
 - **Account lifecycle**: password reset by emailed single-use link (always answers 204 - no account enumeration; revokes sessions),
