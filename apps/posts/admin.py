@@ -85,21 +85,19 @@ class CommentAdmin(admin.ModelAdmin):
 @admin.register(Report)
 class ReportAdmin(admin.ModelAdmin):
     """Moderation queue: review what was reported, then resolve, hide or delete."""
-    list_display = ('id', 'resolved', 'reason', 'reported_post', 'post_author', 'reporter', 'details', 'created_at')
-    list_filter = ('resolved', 'reason', 'created_at')
-    search_fields = ('details', 'reporter__username', 'post__content', 'post__author__username')
-    list_select_related = ('reporter', 'post', 'post__author')
-    raw_id_fields = ('reporter', 'post')
+    list_display = ('id', 'resolved', 'kind', 'reason', 'reported_post', 'user', 'reporter', 'details', 'created_at')
+    list_filter = ('resolved', 'kind', 'reason', 'created_at')
+    search_fields = ('details', 'reporter__username', 'post__content', 'user__username')
+    list_select_related = ('reporter', 'post', 'user')
+    raw_id_fields = ('reporter', 'post', 'user', 'comment', 'message')
     actions = ['mark_resolved', 'hide_and_resolve', 'delete_post_and_resolve']
 
     @admin.display(description='Reported post')
     def reported_post(self, obj):
+        if not obj.post:
+            return obj.excerpt[:60] or '-'
         url = reverse('admin:posts_post_change', args=[obj.post_id])
         return format_html('<a href="{}">#{}: {}</a>', url, obj.post_id, obj.post.content[:60])
-
-    @admin.display(description='Post author')
-    def post_author(self, obj):
-        return obj.post.author
 
     @staticmethod
     def _resolve(request, queryset, resolution):
@@ -112,12 +110,13 @@ class ReportAdmin(admin.ModelAdmin):
 
     @admin.action(description='Hide the reported posts and resolve')
     def hide_and_resolve(self, request, queryset):
+        queryset = queryset.filter(post__isnull=False)
         Post.objects.filter(pk__in=queryset.values('post_id')).update(is_hidden=True)
         self.message_user(request, f'{self._resolve(request, queryset, "post_hidden")} report(s) resolved, posts hidden.')
 
     @admin.action(description='DELETE the reported posts permanently')
     def delete_post_and_resolve(self, request, queryset):
-        post_ids = list(queryset.values_list('post_id', flat=True))
+        post_ids = list(queryset.filter(post__isnull=False).values_list('post_id', flat=True))
         deleted, _ = Post.objects.filter(pk__in=post_ids).delete()
         self.message_user(request, f'Deleted reported posts ({deleted} rows incl. related data).')
 

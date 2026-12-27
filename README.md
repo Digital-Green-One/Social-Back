@@ -96,6 +96,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,
   **report queue** (dismiss / hide / delete / deactivate author), groups, and an **audit log** of every staff action. Used by the web app's `/admin`.
 - **Moderator hide** is a flag (`Post.is_hidden`): the post stays visible to its author only; works for group posts; reversible.
+- **Reports** (`apps/posts/reports.py`): people can report posts, listings, comments, other people and chat messages. Staff see a copy of what was reported, taken at that moment, and for a message only that message and its photo, never the chat. Adds `posts.0004` and `0005`.
 - **Automatic spam filter** (`apps/moderation/spam.py`): duplicate floods, link dumps, new-account link bursts → files a report with `reporter = null`.
 - **Blocking** (`apps/friends`): symmetric and silent; hides posts, comments, stories, profiles, search results, chat and notifications both ways.
 - **Photos in chat**: a message can carry one photo, checked and stripped of location data like every other upload; deleting the message deletes the file. The file address is random but not signed, like all media here: anyone who has the link can open it. Adds `chat.0007`.

@@ -86,10 +86,17 @@ class SavedPost(models.Model):
 
 class Report(models.Model):
     REASONS = ['spam', 'abuse', 'nudity', 'violence', 'false_info', 'other']
-    RESOLUTIONS = ['dismissed', 'post_hidden', 'post_deleted', 'author_deactivated']
+    RESOLUTIONS = ['dismissed', 'post_hidden', 'post_deleted', 'comment_deleted', 'author_deactivated']
+    POST, USER, COMMENT, MESSAGE = 'post', 'user', 'comment', 'message'
     # reporter is NULL for reports raised automatically by the spam filter
     reporter = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
-    post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='reports')
+    kind = models.CharField(max_length=10, default=POST, choices=[(k, k) for k in (POST, USER, COMMENT, MESSAGE)])
+    # Who the report is about, whatever its kind (a post's author is filled in by save()).
+    user = models.ForeignKey(User, null=True, on_delete=models.CASCADE, related_name='+')
+    post = models.ForeignKey(Post, null=True, blank=True, on_delete=models.CASCADE, related_name='reports')
+    comment = models.ForeignKey('Comment', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    message = models.ForeignKey('chat.Message', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    excerpt = models.TextField(blank=True)      # the comment's or message's words when it was reported
     reason = models.CharField(max_length=20, choices=[(r, r) for r in REASONS])
     details = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -99,4 +106,22 @@ class Report(models.Model):
     resolved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=['reporter', 'post'], name='uniq_report_per_user_post')]
+        constraints = [
+            models.UniqueConstraint(fields=['reporter', 'post'], name='uniq_report_per_user_post'),
+            models.UniqueConstraint(fields=['reporter', 'comment'], name='uniq_report_per_user_comment'),
+            models.UniqueConstraint(fields=['reporter', 'message'], name='uniq_report_per_user_message'),
+            models.UniqueConstraint(fields=['reporter', 'user'], condition=models.Q(kind='user', resolved=False), name='uniq_open_report_per_user_user'),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.user_id is None and self.post_id:
+            self.user_id = self.post.author_id
+        super().save(*args, **kwargs)
+
+    def same_target(self):
+        """The open reports about the same thing as this one: staff settle them together."""
+        qs = Report.objects.filter(resolved=False, kind=self.kind)
+        for field in ('post_id', 'comment_id', 'message_id'):
+            if getattr(self, field):
+                return qs.filter(**{field: getattr(self, field)})
+        return qs.filter(user_id=self.user_id) if self.kind == self.USER else qs.filter(pk=self.pk)      # else: since deleted

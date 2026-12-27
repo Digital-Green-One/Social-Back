@@ -1,5 +1,7 @@
 from django.urls import path
 
+from apps.posts.reports import ReportMessageView
+
 from . import views
 
 urlpatterns = [
@@ -12,6 +14,7 @@ urlpatterns = [
     path('conversations/<int:pk>/members/', views.MemberAddView.as_view()),
     path('conversations/<int:pk>/members/<int:user_id>/', views.MemberRemoveView.as_view()),
     path('conversations/<int:pk>/call/', views.ChatCallStateView.as_view()),
+    path('messages/<int:pk>/report/', ReportMessageView.as_view()),
     path('groups/', views.GroupChatCreateView.as_view()),
     path('unread-count/', views.UnreadCountView.as_view()),
     path('ice-servers/', views.IceServersView.as_view()),

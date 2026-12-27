@@ -80,7 +80,7 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 | `GET /posts/{id}/reactions/?type=` (page) | `{user:Mini,type}` |
 | `POST /posts/{id}/share/` `{content?,privacy?}` | 201 Post (kind "share"). Only public, non-group posts can be shared. |
 | `POST /posts/{id}/save/` · `DELETE /posts/{id}/save/` | `{saved}` |
-| `POST /posts/{id}/report/` `{reason: spam\|abuse\|nudity\|violence\|false_info\|other, details?}` | 201 |
+| `POST /posts/{id}/report/` · `POST /comments/{id}/report/` · `POST /users/{username}/report/` · `POST /chat/messages/{id}/report/` `{reason: spam\|abuse\|nudity\|violence\|false_info\|other, details?}` | 201. `404` for anything you cannot see, `400` for reporting yourself. Reporting the same thing again updates your open report. Staff get the reported message and its photo, never the rest of the chat |
 
 ### Comments (the "discussion")
 **Comment**: `{ id, post, author: Mini, content, parent: id|null, created_at, is_edited, like_count, liked, is_mine, replies: Comment[] (top-level only; one level deep) }`
@@ -185,21 +185,21 @@ Staff see all content regardless of privacy (needed for moderation). Every chang
 
 **AdminUser**: `{ id, username, email, full_name, avatar, is_active, is_staff, is_superuser, date_joined, last_login, post_count, comment_count, friend_count, reports_against }`
 **AdminPost**: `{ id, kind, author: Mini, group: {id,name}|null, content, privacy, is_hidden, created_at, media:[{id,url,type}], comment_count, reaction_count, report_count, open_report_count, listing: Listing|null }`
-**AdminReport**: `{ id, reason, details, resolved, resolution: ""|"dismissed"|"post_hidden"|"post_deleted"|"author_deactivated", resolved_by: Mini|null, resolved_at, created_at, reporter: Mini|null, post: AdminPost }` (`reporter: null` = flagged automatically by the spam filter)
+**AdminReport**: `{ id, reason, details, resolved, resolution: ""|"dismissed"|"post_hidden"|"post_deleted"|"comment_deleted"|"author_deactivated", resolved_by: Mini|null, resolved_at, created_at, reporter: Mini|null, kind: "post"|"user"|"comment"|"message", user: Mini, post: AdminPost|null, excerpt, comment_post, image }` (`user`: who it is about; `excerpt`: the comment's or message's words when it was reported; `comment_post`: the post a reported comment is on; `image`: a reported message's photo) (`reporter: null` = flagged automatically by the spam filter)
 
 | | |
 |---|---|
 | `GET /admin/stats/` | `{ users:{total,active,new_7d,staff}, posts:{total,new_7d,listings}, comments:{total}, groups:{total}, stories_active, reports:{open,total}, signups_by_day:[{date,count}], posts_by_day:[{date,count}] }` (last 14 days, oldest first, zero-filled) |
 | `GET /admin/users/?q=&status=all\|active\|inactive\|staff&ordering=` (page) | AdminUser[]. `ordering`: `date_joined`, `-date_joined` (default), `last_login`, `-last_login`, `-post_count`, `-reports_against` |
-| `GET /admin/users/{id}/` | AdminUser + `bio, location, workplace, education, website, birthday, cover, recent_posts: AdminPost[≤5], recent_reports: AdminReport[≤5]` (reports against this user's posts) |
+| `GET /admin/users/{id}/` | AdminUser + `bio, location, workplace, education, website, birthday, cover, recent_posts: AdminPost[≤5], recent_reports: AdminReport[≤5]` (reports against this user and anything they wrote) |
 | `PATCH /admin/users/{id}/` `{is_active?, is_staff?, note?}` | AdminUser. You can't modify yourself (400). Staff may (de)activate ordinary users; changing `is_staff` or touching staff/superusers needs a superuser (403 otherwise). A deactivated user is logged out and cannot log in. |
 | `GET /admin/posts/?q=&kind=post\|listing\|share&privacy=&author=<username>&group=<id>&reported=1` (cursor, newest first) | AdminPost[] |
 | `GET /admin/posts/{id}/` | AdminPost + `reports: AdminReport-without-post[]` |
 | `POST /admin/posts/{id}/hide/` `{note?}` · `POST /admin/posts/{id}/unhide/` `{note?}` | AdminPost. A hidden post (`is_hidden: true`) is visible to its **author only**, in any context including group posts; nothing is deleted. |
 | `DELETE /admin/posts/{id}/?note=` | 204 (permanent; also removes its reports/comments/files) |
 | `GET /admin/comments/?q=&author=<username>` (cursor) | `{id, post_id, author: Mini, content, parent, created_at}[]` · `DELETE /admin/comments/{id}/` → 204 |
-| `GET /admin/reports/?status=open\|resolved\|all&reason=` (cursor, newest first; default `open`) | AdminReport[] |
-| `POST /admin/reports/{id}/resolve/` `{action:"dismiss"\|"hide_post"\|"delete_post"\|"deactivate_author", note?}` | Applies to ALL open reports on that post. Returns `{resolved: n, report: AdminReport\|null}` (`report` is null after `delete_post`, since the post and its reports are gone — see the log) |
+| `GET /admin/reports/?status=open\|resolved\|all&reason=&kind=post\|user\|comment\|message` (cursor, newest first; default `open`) | AdminReport[] |
+| `POST /admin/reports/{id}/resolve/` `{action:"dismiss"\|"hide_post"\|"delete_post"\|"delete_comment"\|"deactivate_author", note?}` | `hide_post` and `delete_post` fit reports about posts, `delete_comment` about comments, the other two fit all (`400` otherwise). Applies to ALL open reports on the same thing. Returns `{resolved: n, report: AdminReport\|null}` (`report` is null after `delete_post`, since the post and its reports are gone — see the log) |
 | `GET /admin/groups/?q=` (page) | Group (see Groups) + `posts_count` · `DELETE /admin/groups/{id}/` → 204 |
 | `GET /admin/log/` (cursor) | `{id, admin: Mini, action, target_type, target_id, target_label, note, created_at}[]` |
 

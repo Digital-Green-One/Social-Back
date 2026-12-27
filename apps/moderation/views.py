@@ -39,7 +39,7 @@ def admin_users():
         comment_count=_count(Comment.objects.filter(author=OuterRef('pk')), 'author'),
         friend_count=_count(Friendship.objects.filter(user1=OuterRef('pk')), 'user1')
         + _count(Friendship.objects.filter(user2=OuterRef('pk')), 'user2'),
-        reports_against=_count(Report.objects.filter(post__author=OuterRef('pk')), 'post__author'),
+        reports_against=_count(Report.objects.filter(user=OuterRef('pk')), 'user'),
     )
 
 
@@ -51,6 +51,9 @@ def admin_posts(qs=None):
         report_count=_count(Report.objects.filter(post=OuterRef('pk')), 'post'),
         open_report_count=_count(Report.objects.filter(post=OuterRef('pk'), resolved=False), 'post'),
     )
+
+
+REPORT_RELATED = ('reporter', 'resolved_by', 'user', 'comment', 'message')
 
 
 def post_map_for(reports):
@@ -121,7 +124,7 @@ class UserDetailView(StaffOnly):
         data = AdminUserDetailSerializer(user, context={'request': request}).data
         recent = admin_posts(Post.objects.filter(author=user)).order_by('-id')[:5]
         data['recent_posts'] = AdminPostSerializer(recent, many=True, context={'request': request}).data
-        reports = list(Report.objects.filter(post__author=user).select_related('reporter', 'resolved_by').order_by('-id')[:5])
+        reports = list(Report.objects.filter(user=user).select_related(*REPORT_RELATED).order_by('-id')[:5])
         data['recent_reports'] = AdminReportSerializer(
             reports, many=True, context={'request': request, 'post_map': post_map_for(reports)}).data
         return Response(data)
@@ -230,15 +233,21 @@ class CommentDetailView(StaffOnly):
 
 
 # ---------------- reports ----------------
+# What staff can do about each kind of report. dismiss and deactivate_author fit all of them.
+REPORT_ACTIONS = {'hide_post': Report.POST, 'delete_post': Report.POST, 'delete_comment': Report.COMMENT}
+
+
 class ReportListView(StaffOnly):
     def get(self, request):
         p = request.query_params
-        qs = Report.objects.select_related('reporter', 'resolved_by')
+        qs = Report.objects.select_related(*REPORT_RELATED)
         status = p.get('status', 'open')
         if status == 'open':
             qs = qs.filter(resolved=False)
         elif status == 'resolved':
             qs = qs.filter(resolved=True)
+        if p.get('kind') in (Report.POST, Report.USER, Report.COMMENT, Report.MESSAGE):
+            qs = qs.filter(kind=p['kind'])
         if p.get('reason') in Report.REASONS:
             qs = qs.filter(reason=p['reason'])
         paginator = NewestFirstCursor()
@@ -250,15 +259,18 @@ class ReportListView(StaffOnly):
 class ReportResolveView(StaffOnly):
     @transaction.atomic
     def post(self, request, pk):
-        report = get_object_or_404(Report.objects.select_related('post__author'), pk=pk)
+        report = get_object_or_404(Report.objects.select_related('user', 'post', 'comment'), pk=pk)
         s = ResolveSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         action, note = s.validated_data['action'], s.validated_data['note']
         if report.resolved:
             raise serializers.ValidationError({'detail': 'This report is already resolved.'})
-        post, me = report.post, request.user
-        label = f'@{post.author.username}: {post.content[:80]}'
-        open_reports = Report.objects.filter(post=post, resolved=False)
+        if REPORT_ACTIONS.get(action, report.kind) != report.kind:
+            raise serializers.ValidationError({'action': ['That does not fit this kind of report.']})
+        post, author, me = report.post, report.user, request.user
+        label = f'@{author.username}: {(post.content if post else report.excerpt)[:80]}'
+        target_id = post.pk if post else report.comment_id or report.message_id or author.pk
+        open_reports = Report.objects.filter(pk__in=list(report.same_target().values_list('pk', flat=True)))
 
         if action == 'delete_post':
             n = open_reports.count()
@@ -266,20 +278,22 @@ class ReportResolveView(StaffOnly):
             post.delete()
             return Response({'resolved': n, 'report': None})
 
-        resolution = {'dismiss': 'dismissed', 'hide_post': 'post_hidden', 'deactivate_author': 'author_deactivated'}[action]
-        if action in ('hide_post', 'deactivate_author'):
+        resolution = {'dismiss': 'dismissed', 'hide_post': 'post_hidden', 'delete_comment': 'comment_deleted',
+                      'deactivate_author': 'author_deactivated'}[action]
+        if post and action in ('hide_post', 'deactivate_author'):
             post.is_hidden = True
             post.save(update_fields=['is_hidden'])
         if action == 'deactivate_author':
-            author = post.author
             if author.pk == me.pk or author.is_superuser or (author.is_staff and not me.is_superuser):
                 raise serializers.ValidationError({'detail': 'You are not allowed to deactivate this account.'})
             author.is_active = False
             author.save(update_fields=['is_active'])
             log_action(me, 'user_deactivated', 'user', author.pk, author.username, f'via report #{report.pk}. {note}')
+        if action == 'delete_comment' and report.comment:
+            report.comment.delete()      # the reports stay, with their copy of the words
         n = open_reports.update(resolved=True, resolution=resolution, resolved_by=me, resolved_at=timezone.now())
-        log_action(me, f'report_{action}', 'post', post.pk, label, note)
-        fresh = Report.objects.select_related('reporter', 'resolved_by').get(pk=report.pk)
+        log_action(me, f'report_{action}', report.kind, target_id, label, note)
+        fresh = Report.objects.select_related(*REPORT_RELATED).get(pk=report.pk)
         ctx = {'request': request, 'post_map': post_map_for([fresh])}
         return Response({'resolved': n, 'report': AdminReportSerializer(fresh, context=ctx).data})
 

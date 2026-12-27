@@ -68,14 +68,20 @@ class AdminPostSerializer(serializers.ModelSerializer):
 class AdminReportSerializer(serializers.ModelSerializer):
     reporter = MiniUserSerializer(read_only=True, allow_null=True)
     resolved_by = MiniUserSerializer(read_only=True, allow_null=True)
+    user = MiniUserSerializer(read_only=True, allow_null=True)
     post = serializers.SerializerMethodField()
+    comment_post = serializers.IntegerField(source='comment.post_id', read_only=True, default=None)
+    image = serializers.SerializerMethodField()
 
     class Meta:
         from apps.posts.models import Report
         model = Report
         fields = ['id', 'reason', 'details', 'resolved', 'resolution', 'resolved_by', 'resolved_at', 'created_at',
-                  'reporter', 'post']
+                  'reporter', 'kind', 'user', 'post', 'excerpt', 'comment_post', 'image']
         read_only_fields = fields
+
+    def get_image(self, obj):
+        return obj.message.image.url if obj.message and obj.message.image else None
 
     def get_post(self, obj):
         posts = self.context.get('post_map')
@@ -86,7 +92,7 @@ class AdminReportSerializer(serializers.ModelSerializer):
 
 class AdminReportBriefSerializer(AdminReportSerializer):
     class Meta(AdminReportSerializer.Meta):
-        fields = [f for f in AdminReportSerializer.Meta.fields if f != 'post']
+        fields = [f for f in AdminReportSerializer.Meta.fields if f not in ('kind', 'user', 'post', 'excerpt', 'comment_post', 'image')]
         read_only_fields = fields
 
 
@@ -125,5 +131,5 @@ class UserPatchSerializer(serializers.Serializer):
 
 
 class ResolveSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=['dismiss', 'hide_post', 'delete_post', 'deactivate_author'])
+    action = serializers.ChoiceField(choices=['dismiss', 'hide_post', 'delete_post', 'delete_comment', 'deactivate_author'])
     note = serializers.CharField(required=False, allow_blank=True, max_length=500, default='')
