@@ -17,6 +17,9 @@ class User(AbstractUser):
     city = models.CharField(max_length=30, blank=True)             # one of core.places.CITIES: what "near me" uses
     shop_hours = models.CharField(max_length=100, blank=True)      # shop page: "Sat-Thu 10am-8pm"
     shop_areas = models.CharField(max_length=150, blank=True)      # shop page: where they deliver or work, in their own words
+    # db_default: a server still running the version before this column can keep signing people up while a deployment rolls out
+    shop_phone = models.CharField(max_length=11, blank=True, default='', db_default='')          # shop page, members only: 01XXXXXXXXX
+    shop_address = models.CharField(max_length=200, blank=True, default='', db_default='')       # shop page, members only: opens in a map
     workplace = models.CharField(max_length=100, blank=True)
     education = models.CharField(max_length=100, blank=True)
     website = models.URLField(blank=True)

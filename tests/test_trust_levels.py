@@ -90,3 +90,11 @@ class TrustApiTests(Base):
         self.assertEqual((r.status_code, r.data['shop_hours']), (200, 'Sat-Thu 10am-8pm'), r.content)
         other = self.client_for(self.make_user('zed'))
         self.assertEqual(other.get('/api/users/amy/').data['shop_areas'], 'Dhanmondi, Mirpur')
+
+    def test_shop_phone_and_address_are_for_members_only(self):
+        r = self.ca.patch('/api/users/me/', {'shop_phone': '+88 01711-111111', 'shop_address': '12 Road 5, Dhanmondi'}, format='json')
+        self.assertEqual((r.status_code, r.data['shop_phone']), (200, '01711111111'), r.content)
+        self.assertEqual(self.ca.patch('/api/users/me/', {'shop_phone': '12345'}, format='json').status_code, 400)
+        self.assertEqual(self.client_for(self.make_user('zed')).get('/api/users/amy/').data['shop_address'], '12 Road 5, Dhanmondi')
+        self.assertNotIn('01711111111', self.client_class().get('/api/public/users/amy/').content.decode())
+        self.assertEqual(self.ca.patch('/api/users/me/', {'shop_phone': ''}, format='json').data['shop_phone'], '')

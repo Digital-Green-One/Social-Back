@@ -6,6 +6,7 @@ from rest_framework import serializers
 from apps.core.fields import RelativeImageField
 from apps.core.places import CITIES
 from apps.core.uploads import sanitize_image, validate_image_file
+from apps.fintech.direct.phone import normalize
 
 from . import seller_check
 from .models import User
@@ -49,7 +50,7 @@ class MeSerializer(MiniUserSerializer):
         model = User
         fields = MiniUserSerializer.Meta.fields + [
             'email', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday', 'cover', 'date_joined',
-            'shop_hours', 'shop_areas', 'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
+            'shop_hours', 'shop_areas', 'shop_phone', 'shop_address', 'is_staff', 'is_superuser', 'email_verified', 'email_notifications', 'can_verify_email',
         ]
         read_only_fields = fields
 
@@ -70,11 +71,18 @@ class MeUpdateSerializer(serializers.ModelSerializer):
     first_name = serializers.CharField(max_length=60, required=False)
     last_name = serializers.CharField(max_length=60, required=False)
     city = serializers.ChoiceField(choices=CITIES, required=False, allow_blank=True)
+    shop_phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
     class Meta:
         model = User
         fields = ['first_name', 'last_name', 'bio', 'location', 'city', 'available_now', 'language', 'workplace', 'education', 'website', 'birthday',
-                  'shop_hours', 'shop_areas', 'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
+                  'shop_hours', 'shop_areas', 'shop_phone', 'shop_address', 'avatar', 'cover', 'remove_avatar', 'remove_cover', 'email_notifications']
+
+    def validate_shop_phone(self, v):
+        try:
+            return normalize(v) if v.strip() else ''
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))
 
     def validate_first_name(self, v):
         if not v.strip():
@@ -171,6 +179,6 @@ class ProfileSerializer(MiniUserSerializer):
     class Meta:
         model = User
         fields = MiniUserSerializer.Meta.fields + [
-            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined', 'shop_hours', 'shop_areas',
+            'cover', 'bio', 'location', 'city', 'available_now', 'workplace', 'education', 'website', 'date_joined', 'shop_hours', 'shop_areas', 'shop_phone', 'shop_address',
         ]
         read_only_fields = fields
