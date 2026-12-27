@@ -20,6 +20,8 @@ urlpatterns = [
     path('api/public/listings/<int:pk>/', public.PublicListingView.as_view()),
     path('api/public/tasks/', public.PublicTasksView.as_view()),
     path('api/public/tasks/<int:pk>/', public.PublicTaskView.as_view()),
+    path('api/public/jobs/', public.PublicJobsView.as_view()),
+    path('api/public/jobs/<int:pk>/', public.PublicJobView.as_view()),
     path('api/public/options/', public.PublicOptionsView.as_view()),
     path('api/public/sitemap/', public.PublicSitemapView.as_view()),
     path('api/public/users/<str:username>/', public.PublicProfileView.as_view()),

@@ -386,6 +386,8 @@ class AccountExportView(APIView):
             'friends': list(User.objects.filter(friend_services.friend_q('pk', u)).values_list('username', flat=True)),
             'following': list(User.objects.filter(pk__in=friend_services.following_ids(u)).values_list('username', flat=True)),
             'blocked': list(User.objects.filter(blocks_received__blocker=u).values_list('username', flat=True)),
+            'jobs': list(u.jobs_posted.values('id', 'title', 'details', 'pay', 'kind', 'city', 'area', 'created_at')),
+            'tasks': list(u.tasks_posted.values('id', 'title', 'details', 'budget', 'currency', 'city', 'area', 'status', 'created_at')),
             'groups': list(Membership.objects.filter(user=u).values('group__name', 'role', 'status')),
             'messages_sent': [{'conversation_id': m.conversation_id, 'content': m.content, 'image': m.image.url if m.image else None, 'created_at': m.created_at}
                               for m in Message.objects.filter(sender=u, kind=Message.TEXT)],

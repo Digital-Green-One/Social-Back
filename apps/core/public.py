@@ -2,12 +2,12 @@
 
 When a link to a listing, post or profile is pasted into a chat app or a search engine, the program that fetches it has no account.
 The web pages call these endpoints on its behalf to fill the page's title and picture tags. A listing also has a page a visitor can read
-without an account, so it returns the whole advert (text and photos), and visitors can browse what is for sale and the open tasks. Only what those need is returned, and only for things that are
+without an account, so it returns the whole advert (text and photos), and visitors can browse what is for sale, the open tasks and the jobs. Only what those need is returned, and only for things that are
 public to anyone:
 
   * a post, reel or listing that is public, personal (not in a group), not hidden by a moderator, by an active member;
   * a member's name, username, bio and photo;
-  * an open task: what, where and the budget, never who posted it.
+  * an open task or job: what, where and the pay, never who posted it.
 
 Everything else (friends-only and group content, shares, comments, counts, contact details) answers 404, the same as an item
 that does not exist, so a visitor cannot tell the two apart. PUBLIC_PREVIEWS=false turns the whole thing off."""
@@ -21,6 +21,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from apps.marketplace.jobs import open_jobs
 from apps.marketplace.models import Listing, Task
 from apps.posts.models import Post, PostMedia
 
@@ -131,6 +132,10 @@ def task_card(t):
             'hours': t.hours, 'remote': t.remote, 'days': t.days, 'skills': t.skills, 'created_at': t.created_at}
 
 
+def job_card(j):
+    return {'id': j.pk, 'title': j.title, 'details': j.details, 'pay': j.pay, 'kind': j.kind, 'city': j.city, 'area': j.area, 'created_at': j.created_at}
+
+
 class PublicListView(PublicView):
     """One page of cards, newest first: `?q=`, `?city=` and, for listings, `?category=`."""
     fields, city, card = (), '', None
@@ -177,6 +182,21 @@ class PublicTaskView(PublicView):
         return Response(task_card(get_object_or_404(open_tasks(), pk=pk)))
 
 
+class PublicJobsView(PublicListView):
+    """`GET /api/public/jobs/`: the jobs people are hiring for."""
+    fields, city, card = ('title', 'details', 'area'), 'city', staticmethod(job_card)
+
+    def rows(self):
+        return open_jobs()
+
+
+class PublicJobView(PublicView):
+    """`GET /api/public/jobs/<id>/`. Only while it is up."""
+
+    def get(self, request, pk):
+        return Response(job_card(get_object_or_404(open_jobs(), pk=pk)))
+
+
 class PublicOptionsView(PublicView):
     """What the browsing filters offer."""
 
@@ -188,5 +208,5 @@ class PublicSitemapView(PublicView):
     """`GET /api/public/sitemap/`: id and date of what a search engine may list."""
 
     def get(self, request):
-        return Response({'listings': list(for_sale().order_by('-id').values('id', 'created_at')[:SITEMAP_MAX]),
-                         'tasks': list(open_tasks().order_by('-id').values('id', 'created_at')[:SITEMAP_MAX])})
+        kinds = {'listings': for_sale(), 'tasks': open_tasks(), 'jobs': open_jobs()}
+        return Response({k: list(qs.order_by('-id').values('id', 'created_at')[:SITEMAP_MAX]) for k, qs in kinds.items()})

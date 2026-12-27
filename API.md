@@ -102,6 +102,9 @@ Listing = { title, price:"12.50", currency:"USD", category, condition, location,
 | `GET /marketplace/listings/{post_id}/buyers/` (seller only) | `{results: Mini[]}`: people who made an offer or messaged about the listing, newest first (blocked people left out) |
 | `GET /marketplace/stats/` | `{totals: {listings_available, listings_sold, views, saves, enquiries, offers_pending, followers}, listings: [{id, title, status, price, currency, image, created_at, views, saves, comments, enquiries, offers, offers_pending, sold_to}]}`: the signed-in seller's own numbers (newest 200 listings), constant query count |
 | `GET /marketplace/options/` | `{categories:[...], conditions:[{value,label}]}` |
+| `GET /marketplace/jobs/` (cursor) `q, city, kind, mine=1` · `POST {title, details, pay, kind, city, area?}` | Job = `{id, title, details, pay, kind: full_time\|part_time, city, area, poster: Mini, open, created_at}`. Shown for 30 days, at most 10 open per person, verified address needed like a listing |
+| `GET /marketplace/jobs/{id}/` · `DELETE` (the poster or staff) | Job · 204 |
+| `GET /public/listings/`, `/public/tasks/`, `/public/jobs/` (cursor, no login) `q, city`, listings also `category` | cards; a task or job never says who posted it. One task or job: `/public/tasks/{id}/`, `/public/jobs/{id}/` |
 Conditions: `new, like_new, good, fair`. Categories: Electronics, Vehicles, Property, Fashion, Home & Garden, Sports, Books, Toys, Other.
 "Message seller" = `POST /chat/conversations/ {user_id: post.author.id}`, then send the first message with `post_id` (see Chat) so the chat shows the listing.
 `min_price` / `max_price` must be finite numbers between 0 and 9999999999.99, otherwise `400` (never `500`).
@@ -237,7 +240,7 @@ Effects (both directions): neither can see the other's posts, comments, stories,
 ## Account deletion & data export (GDPR-style)
 | | |
 |---|---|
-| `GET /users/me/export/` | JSON file download (`Content-Disposition: attachment`) with profile, posts, comments, friends, groups, listings, messages you sent. |
+| `GET /users/me/export/` | JSON file download (`Content-Disposition: attachment`) with profile, posts, comments, friends, groups, listings, jobs, tasks, messages you sent. |
 | `DELETE /users/me/` `{password}` | 204: permanently deletes your account, posts, comments, stories, messages and uploaded files. Orders, payment records and credit entries stay, handed to an anonymous "Deleted user" with no contact details; unpaid orders are cancelled. 400 `{detail}` while staff look at a problem with one of your orders. 400 `{password:[...]}` if wrong. Superusers can't self-delete (400). |
 
 ### Live push (WebSocket)

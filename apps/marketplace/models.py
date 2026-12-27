@@ -119,3 +119,24 @@ class SavedSearch(models.Model):
     class Meta:
         ordering = ['-id']
         indexes = [models.Index(fields=['kind', 'city'])]
+
+
+class Job(models.Model):
+    """A job someone is hiring for ("Shop assistant, 12,000 a month"): an advert, nothing more. People answer it in a chat with the poster and
+    Hubbly takes no part in the hiring. It shows for OPEN_DAYS after it was posted; taking it down deletes it."""
+    KINDS = [('full_time', 'Full time'), ('part_time', 'Part time')]
+    MAX_OPEN_PER_POSTER = 10
+    OPEN_DAYS = 30
+
+    poster = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='jobs_posted')
+    title = models.CharField(max_length=120)
+    details = models.CharField(max_length=2000)
+    pay = models.CharField(max_length=60)                           # in the poster's words: "12,000 a month", "500 a day and lunch"
+    kind = models.CharField(max_length=10, choices=KINDS)
+    city = models.CharField(max_length=30)                          # one of core.places.CITIES
+    area = models.CharField(max_length=100, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        indexes = [models.Index(fields=['city', '-id'])]
