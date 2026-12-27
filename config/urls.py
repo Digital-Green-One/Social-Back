@@ -6,7 +6,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from apps.accounts.urls import auth_urlpatterns
 from apps.core.observability import health
-from apps.core.public import PublicListingView, PublicPostView, PublicProfileView
+from apps.core import public
 from apps.friends.views import FollowersView, FollowingView, FollowView
 from apps.core.views import SearchView
 from apps.posts.urls import comment_urlpatterns
@@ -15,9 +15,14 @@ from apps.reviews.views import MyReviewView, SellerReviewsView
 urlpatterns = [
     path('api/health/', health),
     path('admin/', admin.site.urls),
-    path('api/public/posts/<int:pk>/', PublicPostView.as_view()),
-    path('api/public/listings/<int:pk>/', PublicListingView.as_view()),
-    path('api/public/users/<str:username>/', PublicProfileView.as_view()),
+    path('api/public/posts/<int:pk>/', public.PublicPostView.as_view()),
+    path('api/public/listings/', public.PublicListingsView.as_view()),
+    path('api/public/listings/<int:pk>/', public.PublicListingView.as_view()),
+    path('api/public/tasks/', public.PublicTasksView.as_view()),
+    path('api/public/tasks/<int:pk>/', public.PublicTaskView.as_view()),
+    path('api/public/options/', public.PublicOptionsView.as_view()),
+    path('api/public/sitemap/', public.PublicSitemapView.as_view()),
+    path('api/public/users/<str:username>/', public.PublicProfileView.as_view()),
     path('api/auth/', include(auth_urlpatterns)),
     path('api/auth/refresh/', TokenRefreshView.as_view()),
     path('api/users/<str:username>/reviews/', SellerReviewsView.as_view()),

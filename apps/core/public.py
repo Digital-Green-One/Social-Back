@@ -2,15 +2,17 @@
 
 When a link to a listing, post or profile is pasted into a chat app or a search engine, the program that fetches it has no account.
 The web pages call these endpoints on its behalf to fill the page's title and picture tags. A listing also has a page a visitor can read
-without an account, so it returns the whole advert (text and photos). Only what those need is returned, and only for things that are
+without an account, so it returns the whole advert (text and photos), and visitors can browse what is for sale and the open tasks. Only what those need is returned, and only for things that are
 public to anyone:
 
   * a post, reel or listing that is public, personal (not in a group), not hidden by a moderator, by an active member;
-  * a member's name, username, bio and photo.
+  * a member's name, username, bio and photo;
+  * an open task: what, where and the budget, never who posted it.
 
 Everything else (friends-only and group content, shares, comments, counts, contact details) answers 404, the same as an item
 that does not exist, so a visitor cannot tell the two apart. PUBLIC_PREVIEWS=false turns the whole thing off."""
 from django.conf import settings
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils.text import Truncator
@@ -19,8 +21,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.models import User
+from apps.marketplace.models import Listing, Task
 from apps.posts.models import Post, PostMedia
 
+from .pagination import NewestFirstCursor
+from .places import CITIES
 from .throttles import PublicThrottle
 
 
@@ -100,3 +105,88 @@ class PublicProfileView(PublicView):
     def get(self, request, username):
         u = get_object_or_404(User.objects.filter(is_active=True), username=username)
         return Response({**_person(u), 'bio': snippet(u.bio, 160)})
+
+
+# ---- browsing ----------------------------------------------------------------------------------------------------------
+SITEMAP_MAX = 5000            # shortcut: the newest 5,000 of each kind, split the sitemap into several files when a kind grows past it
+
+
+def for_sale():
+    return public_posts().filter(kind=Post.LISTING, listing__status=Listing.AVAILABLE)
+
+
+def open_tasks():
+    if not (settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED):      # the same switch as the Tasks pages
+        return Task.objects.none()
+    return Task.objects.filter(status=Task.OPEN, poster__is_active=True)
+
+
+def listing_card(post):
+    li = post.listing
+    return {'id': post.pk, 'title': li.title, 'price': str(li.price), 'currency': li.currency, 'location': li.location, 'city': li.city, 'image': first_image(post)}
+
+
+def task_card(t):
+    return {'id': t.pk, 'title': t.title, 'details': t.details, 'budget': str(t.budget), 'currency': t.currency, 'city': t.city, 'area': t.area,
+            'hours': t.hours, 'remote': t.remote, 'days': t.days, 'skills': t.skills, 'created_at': t.created_at}
+
+
+class PublicListView(PublicView):
+    """One page of cards, newest first: `?q=`, `?city=` and, for listings, `?category=`."""
+    fields, city, card = (), '', None
+
+    def rows(self):
+        raise NotImplementedError
+
+    def get(self, request):
+        p, qs = request.query_params, self.rows()
+        if p.get('city'):
+            qs = qs.filter(**{self.city: p['city']})
+        q = (p.get('q') or '').strip()
+        if q:
+            match = Q()
+            for f in self.fields:
+                match |= Q(**{f'{f}__icontains': q})
+            qs = qs.filter(match)
+        paginator = NewestFirstCursor()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        return paginator.get_paginated_response([type(self).card(x) for x in page])
+
+
+class PublicListingsView(PublicListView):
+    """`GET /api/public/listings/`: what is for sale."""
+    fields, city, card = ('listing__title', 'content', 'listing__location'), 'listing__city', staticmethod(listing_card)
+
+    def rows(self):
+        category = self.request.query_params.get('category')
+        return for_sale().filter(listing__category=category) if category else for_sale()
+
+
+class PublicTasksView(PublicListView):
+    """`GET /api/public/tasks/`: the open tasks."""
+    fields, city, card = ('title', 'details', 'area'), 'city', staticmethod(task_card)
+
+    def rows(self):
+        return open_tasks()
+
+
+class PublicTaskView(PublicView):
+    """`GET /api/public/tasks/<id>/`. Only while it is open."""
+
+    def get(self, request, pk):
+        return Response(task_card(get_object_or_404(open_tasks(), pk=pk)))
+
+
+class PublicOptionsView(PublicView):
+    """What the browsing filters offer."""
+
+    def get(self, request):
+        return Response({'categories': Listing.CATEGORIES, 'cities': CITIES})
+
+
+class PublicSitemapView(PublicView):
+    """`GET /api/public/sitemap/`: id and date of what a search engine may list."""
+
+    def get(self, request):
+        return Response({'listings': list(for_sale().order_by('-id').values('id', 'created_at')[:SITEMAP_MAX]),
+                         'tasks': list(open_tasks().order_by('-id').values('id', 'created_at')[:SITEMAP_MAX])})
