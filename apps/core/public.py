@@ -205,8 +205,12 @@ class PublicOptionsView(PublicView):
 
 
 class PublicSitemapView(PublicView):
-    """`GET /api/public/sitemap/`: id and date of what a search engine may list."""
+    """`GET /api/public/sitemap/`: id and date of what a search engine may list, and the cities that have something in them."""
 
     def get(self, request):
         kinds = {'listings': for_sale(), 'tasks': open_tasks(), 'jobs': open_jobs()}
-        return Response({k: list(qs.order_by('-id').values('id', 'created_at')[:SITEMAP_MAX]) for k, qs in kinds.items()})
+        cities = set()
+        for k, qs in kinds.items():
+            cities |= set(qs.order_by().values_list('listing__city' if k == 'listings' else 'city', flat=True).distinct())
+        return Response({**{k: list(qs.order_by('-id').values('id', 'created_at')[:SITEMAP_MAX]) for k, qs in kinds.items()},
+                         'cities': [c for c in CITIES if c in cities and c != 'Other']})

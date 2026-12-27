@@ -73,6 +73,8 @@ class JobTests(Base):
         self.assertEqual((r.data['pay'], 'amy' in r.content.decode().lower()), ('12,000 a month', False))
         self.assertEqual(self.ids(self.anon, '/api/public/jobs/?city=Dhaka'), [pk])
         self.assertEqual([j['id'] for j in self.anon.get('/api/public/sitemap/').data['jobs']], [pk])
+        self.post(city='Other')
+        self.assertEqual(self.anon.get('/api/public/sitemap/').data['cities'], ['Dhaka'], 'only cities with something in them')
         self.amy.is_active = False
         self.amy.save()
         self.assertEqual(self.ids(self.anon, '/api/public/jobs/'), [])
