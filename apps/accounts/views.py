@@ -28,7 +28,7 @@ from apps.communities.models import Membership
 from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
 from . import emailtokens, seller_check
-from .closing import hand_over_money_records
+from .closing import close_account
 from .models import SellerCheck, User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
                           PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
@@ -189,17 +189,7 @@ class MeView(generics.RetrieveUpdateAPIView):
             raise serializers.ValidationError({'password': ['Password is incorrect.']})
         if user.is_superuser:
             raise serializers.ValidationError({'detail': 'Superusers cannot delete themselves here.'})
-        # Never orphan a community: the only admin of a group that still has other members must hand over first.
-        for m in Membership.objects.filter(user=user, role=Membership.ADMIN, status=Membership.APPROVED).select_related('group'):
-            others = Membership.objects.filter(group=m.group, status=Membership.APPROVED).exclude(user=user)
-            if others.exists() and not others.filter(role=Membership.ADMIN).exists():
-                raise serializers.ValidationError({'detail': f'You are the only admin of "{m.group.name}". '
-                                                             'Promote another admin or delete the group first.'})
-        hand_over_money_records(user)
-        for f in (user.avatar, user.cover):
-            if f:
-                f.delete(save=False)
-        user.delete()
+        close_account(user)
         return Response(status=204)
 
     def update(self, request, *args, **kwargs):

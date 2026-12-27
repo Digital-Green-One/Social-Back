@@ -61,6 +61,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 - `src/lib/api.ts`: one `api()` helper – Bearer token, **one shared in-flight token refresh** on 401 then a single retry, DRF error
   flattening, cursor URLs normalised so they work through the proxy.
 - `src/components`: PostCard (reactions, share, save, report, media grid), Comments (threaded), Composer, StoriesBar/Viewer, InfiniteList.
+- `../social-admin`: the separate admin app, on the same `/api/admin/*` endpoints.
 - `src/app/(main)/admin`: staff-only area (guarded in the layout; non-staff never trigger an admin request).
 - Plain CSS with variables; light/dark via `prefers-color-scheme`; responsive down to phone width.
 

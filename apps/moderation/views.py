@@ -6,16 +6,22 @@ from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts import seller_check
+from apps.accounts.closing import close_account
 from apps.accounts.models import SellerCheck, User
+from apps.accounts.views import revoke_sessions
 from apps.communities.models import Group, Membership
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor, StandardPage
+from apps.fintech.models import Order, OrderReport
 from apps.friends.models import Friendship
+from apps.marketplace.jobs import open_jobs
+from apps.marketplace.models import Task
 from apps.posts.models import Comment, Post, Reaction, Report
 from apps.stories.models import Story
 
@@ -94,6 +100,11 @@ class StatsView(StaffOnly):
             'groups': {'total': Group.objects.count()},
             'stories_active': Story.active().count(),
             'reports': {'open': Report.objects.filter(resolved=False).count(), 'total': Report.objects.count()},
+            'tasks_open': Task.objects.filter(status=Task.OPEN).count(),
+            'jobs_open': open_jobs().count(),
+            'orders_paid': Order.objects.filter(status=Order.PAID, practice=False).exclude(kind=Order.REQUEST).count(),
+            'seller_checks_waiting': SellerCheck.objects.filter(status=SellerCheck.PENDING, user__is_active=True).count(),
+            'order_problems_open': OrderReport.objects.filter(resolved=False).count(),
             'signups_by_day': _series(User.objects.all(), 'date_joined'),
             'posts_by_day': _series(Post.objects.all(), 'created_at'),
         })
@@ -119,6 +130,18 @@ class UserListView(StaffOnly):
         return paginate(self, request, qs.order_by(ordering, '-id'), StandardPage, AdminUserSerializer)
 
 
+def _account_to_manage(request, pk):
+    """The account staff want to act on, once it is one they may act on: never their own, never a superuser, staff only by a superuser."""
+    target, me = get_object_or_404(User, pk=pk), request.user
+    if target.pk == me.pk:
+        raise serializers.ValidationError({'detail': 'You cannot change your own account here.'})
+    if target.is_superuser:
+        raise serializers.ValidationError({'detail': 'Superusers can only be managed from the Django admin.'})
+    if target.is_staff and not me.is_superuser:
+        raise PermissionDenied('Only a superuser can manage staff accounts.')
+    return target
+
+
 class UserDetailView(StaffOnly):
     def get(self, request, pk):
         user = get_object_or_404(admin_users(), pk=pk)
@@ -132,17 +155,12 @@ class UserDetailView(StaffOnly):
 
     @transaction.atomic
     def patch(self, request, pk):
-        target = get_object_or_404(User, pk=pk)
-        me = request.user
-        if target.pk == me.pk:
-            raise serializers.ValidationError({'detail': 'You cannot change your own account here.'})
-        if target.is_superuser:
-            raise serializers.ValidationError({'detail': 'Superusers can only be managed from the Django admin.'})
+        target, me = _account_to_manage(request, pk), request.user
         s = UserPatchSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         d = s.validated_data
-        if (target.is_staff or 'is_staff' in d) and not me.is_superuser:
-            return Response({'detail': 'Only a superuser can manage staff accounts.'}, status=403)
+        if 'is_staff' in d and not me.is_superuser:
+            raise PermissionDenied('Only a superuser can manage staff accounts.')
         note = d.get('note', '')
         if 'is_active' in d and d['is_active'] != target.is_active:
             target.is_active = d['is_active']
@@ -152,6 +170,26 @@ class UserDetailView(StaffOnly):
             log_action(me, 'staff_granted' if target.is_staff else 'staff_revoked', 'user', target.pk, target.username, note)
         target.save(update_fields=['is_active', 'is_staff'])
         return Response(AdminUserSerializer(get_object_or_404(admin_users(), pk=pk), context={'request': request}).data)
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        """Close the account for good, by the same rules as when the person does it themselves. Superusers only."""
+        target = _account_to_manage(request, pk)
+        if not request.user.is_superuser:
+            raise PermissionDenied('Only a superuser can delete an account.')
+        log_action(request.user, 'user_deleted', 'user', target.pk, target.username, request.query_params.get('note', ''))
+        close_account(target)
+        return Response(status=204)
+
+
+class UserSignOutView(StaffOnly):
+    @transaction.atomic
+    def post(self, request, pk):
+        """Every device has to sign in again (at the latest when its access token runs out, `ACCESS_MINUTES`)."""
+        target = _account_to_manage(request, pk)
+        revoke_sessions(target)
+        log_action(request.user, 'user_signed_out', 'user', target.pk, target.username, str(request.data.get('note', '')))
+        return Response(status=204)
 
 
 # ---------------- posts ----------------

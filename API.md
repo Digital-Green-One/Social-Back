@@ -192,10 +192,12 @@ Staff see all content regardless of privacy (needed for moderation). Every chang
 
 | | |
 |---|---|
-| `GET /admin/stats/` | `{ users:{total,active,new_7d,staff}, posts:{total,new_7d,listings}, comments:{total}, groups:{total}, stories_active, reports:{open,total}, signups_by_day:[{date,count}], posts_by_day:[{date,count}] }` (last 14 days, oldest first, zero-filled) |
+| `GET /admin/stats/` | `{ users:{total,active,new_7d,staff}, posts:{total,new_7d,listings}, comments:{total}, groups:{total}, stories_active, reports:{open,total}, tasks_open, jobs_open, orders_paid, seller_checks_waiting, order_problems_open, signups_by_day:[{date,count}], posts_by_day:[{date,count}] }` (last 14 days, oldest first, zero-filled) |
 | `GET /admin/users/?q=&status=all\|active\|inactive\|staff&ordering=` (page) | AdminUser[]. `ordering`: `date_joined`, `-date_joined` (default), `last_login`, `-last_login`, `-post_count`, `-reports_against` |
 | `GET /admin/users/{id}/` | AdminUser + `bio, location, workplace, education, website, birthday, cover, recent_posts: AdminPost[≤5], recent_reports: AdminReport[≤5]` (reports against this user and anything they wrote) |
 | `PATCH /admin/users/{id}/` `{is_active?, is_staff?, note?}` | AdminUser. You can't modify yourself (400). Staff may (de)activate ordinary users; changing `is_staff` or touching staff/superusers needs a superuser (403 otherwise). A deactivated user is logged out and cannot log in. |
+| `POST /admin/users/{id}/sign-out/` `{note?}` | 204. Ends every session of that account (an access token already out works until it expires, `ACCESS_MINUTES`). Same limits as `PATCH` |
+| `DELETE /admin/users/{id}/?note=` (superuser) | 204. Deletes the account by the same rules as `DELETE /users/me/`: orders and payment records stay, without the name; `400` while it is the only admin of a group with members, or staff are still looking at one of its orders |
 | `GET /admin/posts/?q=&kind=post\|listing\|share&privacy=&author=<username>&group=<id>&reported=1` (cursor, newest first) | AdminPost[] |
 | `GET /admin/posts/{id}/` | AdminPost + `reports: AdminReport-without-post[]` |
 | `POST /admin/posts/{id}/hide/` `{note?}` · `POST /admin/posts/{id}/unhide/` `{note?}` | AdminPost. A hidden post (`is_hidden: true`) is visible to its **author only**, in any context including group posts; nothing is deleted. |
@@ -204,6 +206,11 @@ Staff see all content regardless of privacy (needed for moderation). Every chang
 | `GET /admin/reports/?status=open\|resolved\|all&reason=&kind=post\|user\|comment\|message` (cursor, newest first; default `open`) | AdminReport[] |
 | `POST /admin/reports/{id}/resolve/` `{action:"dismiss"\|"hide_post"\|"delete_post"\|"delete_comment"\|"deactivate_author", note?}` | `hide_post` and `delete_post` fit reports about posts, `delete_comment` about comments, the other two fit all (`400` otherwise). Applies to ALL open reports on the same thing. Returns `{resolved: n, report: AdminReport\|null}` (`report` is null after `delete_post`, since the post and its reports are gone — see the log) |
 | `GET /admin/groups/?q=` (page) | Group (see Groups) + `posts_count` · `DELETE /admin/groups/{id}/` → 204 |
+| `GET /admin/tasks/?q=&status=open\|assigned\|done\|cancelled` (cursor) | `{id, title, details, budget, currency, city, area, remote, status, poster: Mini, helper: Mini\|null, created_at}[]` · `POST /admin/tasks/{id}/cancel/` `{note?}` → the task: the poster's own cancel, by the same rules (`400` once it is paid or closed) |
+| `GET /admin/jobs/?q=` (cursor) | Job[] (see Local jobs), those that ran out included. Take one down with `DELETE /marketplace/jobs/{id}/` |
+| `GET /admin/reviews/?q=&rating=1..5` (cursor) | `{id, reviewer: Mini, seller: Mini, rating, comment, created_at}[]` · `DELETE /admin/reviews/{id}/?note=` → 204 |
+| `GET /admin/stories/?q=` (cursor) | the stories showing now: `{id, author: Mini, media, media_type, caption, created_at}[]` · `DELETE /admin/stories/{id}/?note=` → 204 |
+| `GET /admin/orders/?q=&status=awaiting\|paid\|cancelled\|refunded` (cursor) | read-only: `{id, ref, title, quantity, amount, currency, status, evidence, trx_id, buyer: Mini, seller: Mini, listing_id, task_id, created_at, paid_at, refunded_at}[]`. Never the delivery name, phone or address; payment requests made inside a chat and practice orders are left out |
 | `GET /admin/log/` (cursor) | `{id, admin: Mini, action, target_type, target_id, target_label, note, created_at}[]` |
 
 
