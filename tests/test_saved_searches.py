@@ -110,3 +110,20 @@ class SavedSearchTests(Base):
         tid = self.ca.post('/api/marketplace/tasks/', {'title': 'Fix a router', 'budget': '300', 'city': 'Dhaka'}, format='json').data['id']
         self.assertTrue(Notification.objects.filter(recipient=self.bob, verb='task_nearby', task_id=tid).exists())
         self.assertFalse(Notification.objects.filter(recipient=self.bob, verb='search_match').exists())
+
+    # ---- followers of the seller
+    def test_followers_hear_about_new_items_once_until_they_look(self):
+        for c in (self.cb, self.cc):
+            c.post('/api/users/amy/follow/')
+        self.watch(self.cc, q='bike')
+        heard = lambda u: list(Notification.objects.filter(recipient=u, verb='new_listing').order_by('id').values_list('post_id', flat=True))
+        bike = self.sell()
+        self.assertEqual((heard(self.bob), heard(self.cat), self.told(self.cat, bike)), ([bike], [], True))      # cat was told by the search
+        self.sell('Old chair')
+        self.assertEqual(heard(self.bob), [bike])                       # still unread: no second alert
+        Notification.objects.filter(recipient=self.bob).update(read=True)
+        lamp = self.sell('Lamp')
+        self.assertEqual(heard(self.bob), [bike, lamp])
+        self.assertEqual(self.cb.get('/api/notifications/').data['results'][0]['message'], 'Amy has something new for sale')
+        self.sell('Table', client=self.cb)
+        self.assertEqual(heard(self.amy), [])                           # amy does not follow bob

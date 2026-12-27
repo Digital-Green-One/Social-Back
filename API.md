@@ -167,7 +167,7 @@ where an admin is needed. See [ADR 0010](docs/adr/0010-group-chats-and-calls-ins
 
 ## Notifications
 **Notification**: `{ id, verb, message, actor: Mini, post_id, comment_id, group_id, conversation_id, read, created_at }`
-verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call, chat_added, follow, offer_received, offer_accepted, offer_declined, sold_to_you` (`group_call`: a member started a call in a group or group chat you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` (community group) or `conversation_id` (group chat) links to it. `chat_added`: "Alice added you to the group chat Weekend trip", with `conversation_id`)
+verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_join_request, group_approved, review, listing_sold, price_drop, group_call, chat_added, follow, offer_received, offer_accepted, offer_declined, sold_to_you, new_listing` (`new_listing`: someone you follow has something new for sale; `group_call`: a member started a call in a group or group chat you are in; `message` reads "Alice started a call in Gadget Talk", and `group_id` (community group) or `conversation_id` (group chat) links to it. `chat_added`: "Alice added you to the group chat Weekend trip", with `conversation_id`)
 | | |
 |---|---|
 | `GET /notifications/` (cursor) | Notification[] |

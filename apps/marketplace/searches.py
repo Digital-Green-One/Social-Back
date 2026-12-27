@@ -1,6 +1,8 @@
 """Saved searches: matching a new listing or task against what people asked to be told about."""
 from django.db.models import Q
 
+from apps.friends.models import Follow
+from apps.notifications.models import Notification
 from apps.notifications.services import notify_many
 
 from .models import SavedSearch
@@ -43,3 +45,13 @@ def announce_listing(post) -> int:
 def announce_task(task, skip=()) -> int:
     """`skip`: people who were already told about this task (available helpers in its city)."""
     return _announce(SavedSearch.TASK, task.poster, task.city, f'{task.title} {task.details} {task.area} {task.city} {task.skills}', task.budget, skip=set(skip), task=task)
+
+
+def tell_followers(post) -> int:
+    """Tell the seller's followers about a new listing. Someone already told because of a saved search is not told twice, and
+    someone who has not opened the last alert from this seller gets no second one: ten new items are one alert, not ten."""
+    told = Notification.objects.filter(actor=post.author, read=False, verb='new_listing') | Notification.objects.filter(actor=post.author, post=post)
+    # shortcut: the newest 5,000 followers inside the request, move it to a background job when a seller has more
+    ids = (Follow.objects.filter(followee=post.author).exclude(follower_id__in=told.order_by().values('recipient_id'))
+           .order_by('-id').values_list('follower_id', flat=True)[:5000])
+    return notify_many(ids, post.author, 'new_listing', post=post)

@@ -36,6 +36,7 @@ class Notification(models.Model):
         'fin_refunded': 'cancelled or refunded a practice order',
         'fin_disputed': 'opened a dispute on a practice order',
         'search_match': 'posted something that matches your saved search',
+        'new_listing': 'has something new for sale',
         'order_shipped': 'sent your order',
         'order_received': 'confirmed they received the order',
     'payment_request': 'asked you to pay',

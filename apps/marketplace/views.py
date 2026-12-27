@@ -97,6 +97,7 @@ class ListingListCreateView(APIView):
         flagged = check_post(post)
         if not flagged:                                  # a listing the spam filter flagged is not announced to people watching for one
             search_rules.announce_listing(post)
+            search_rules.tell_followers(post)
         return Response(serialize_post(request, post.pk), status=201)
 
 
