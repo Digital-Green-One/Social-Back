@@ -118,7 +118,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Upgrade ideas and the code location for each are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Docker
-`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + Redis + this API (daphne, HTTP and WebSockets) + the web app. `requirements-prod.txt` adds gunicorn; the PostgreSQL driver and S3 storage are in `requirements.txt`, because hosts such as Vercel install only that file.
+`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + Redis + this API (daphne, HTTP and WebSockets) + the web app. `requirements-prod.txt` adds gunicorn; the PostgreSQL driver and S3 storage are in `requirements.txt`, because hosts such as Vercel install only that file. `vercel.json` runs the API in Singapore (`sin1`), next to the database: from Vercel's default region in the US every query crosses the ocean and a page takes seconds. Move the two together.
 CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and the tests against PostgreSQL 16.
 
 ## Engineering notes (read these first)
