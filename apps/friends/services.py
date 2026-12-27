@@ -3,7 +3,7 @@ from collections import Counter
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.notifications.services import notify
 
 from .models import Block, Follow, Friendship, FriendRequest
@@ -140,11 +140,11 @@ def suggestions(viewer, limit=20):
         for row in rows:
             counts[row[theirs]] += row['c']
     ranked = [uid for uid, _ in counts.most_common(limit)]
-    users = {u.pk: u for u in User.objects.filter(pk__in=ranked, is_active=True)}
+    users = {u.pk: u for u in User.objects.filter(pk__in=ranked, **MEMBER)}
     result = [(users[i], counts[i]) for i in ranked if i in users]
     if len(result) < limit:
         taken = exclude | {u.pk for u, _ in result}
-        for u in User.objects.filter(is_active=True).exclude(friend_q('pk', viewer)).exclude(pk__in=taken).order_by('-id')[: limit - len(result)]:
+        for u in User.objects.filter(**MEMBER).exclude(friend_q('pk', viewer)).exclude(pk__in=taken).order_by('-id')[: limit - len(result)]:
             result.append((u, 0))
     return result
 
@@ -164,7 +164,7 @@ def follow_user(follower, target):
     """Follow `target` (idempotent). Raises ValueError with a user-facing message when it is not allowed."""
     if follower.pk == target.pk:
         raise ValueError('You cannot follow yourself.')
-    if not target.is_active or is_blocked_between(follower, target):
+    if not target.is_active or target.is_staff or is_blocked_between(follower, target):
         raise ValueError('You cannot follow this person.')
     _, created = Follow.objects.get_or_create(follower=follower, followee=target)
     if created:

@@ -5,7 +5,7 @@ from rest_framework import generics, serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.accounts.serializers import MiniUserSerializer, UserWithStatusSerializer
 from apps.core.mixins import ListWithContextMixin
 
@@ -14,7 +14,7 @@ from .models import Block, Follow, Friendship, FriendRequest
 
 
 def _friends_queryset(target, q, viewer):
-    qs = User.objects.filter(services.friend_q('pk', target), is_active=True).exclude(pk__in=services.blocked_ids(viewer))
+    qs = User.objects.filter(services.friend_q('pk', target), **MEMBER).exclude(pk__in=services.blocked_ids(viewer))
     for token in (q or '').split()[:4]:
         qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
     return qs.order_by('first_name', 'username')
@@ -31,16 +31,16 @@ class UserFriendsView(ListWithContextMixin, generics.ListAPIView):
     serializer_class = UserWithStatusSerializer
 
     def get_queryset(self):
-        target = get_object_or_404(User, username__iexact=self.kwargs['username'], is_active=True)
+        target = get_object_or_404(User, username__iexact=self.kwargs['username'], **MEMBER)
         return _friends_queryset(target, self.request.query_params.get('q'), self.request.user)
 
     def build_list_context(self, items):
         return {'status_map': services.relationship_map(self.request.user, [u.pk for u in items])}
 
 
-def _visible_target(request, username):
+def _visible_target(request, username, who=MEMBER):
     """The person a follow screen is about. Someone who blocked you does not exist as far as you can tell (404)."""
-    target = get_object_or_404(User, username__iexact=username, is_active=True)
+    target = get_object_or_404(User, username__iexact=username, **who)
     if Block.objects.filter(blocker=target, blocked=request.user).exists():
         raise Http404
     return target
@@ -61,7 +61,7 @@ class FollowView(APIView):
         return self._answer(target, True)
 
     def delete(self, request, username):
-        target = _visible_target(request, username)
+        target = _visible_target(request, username, {'is_active': True})      # someone who became staff can still be unfollowed
         services.unfollow_user(request.user, target)
         return self._answer(target, False)
 
@@ -75,7 +75,7 @@ class _FollowListView(ListWithContextMixin, generics.ListAPIView):
 
     def get_queryset(self):
         target = _visible_target(self.request, self.kwargs['username'])
-        qs = User.objects.filter(pk__in=self.edge_filter(target), is_active=True).exclude(pk__in=services.blocked_ids(self.request.user))
+        qs = User.objects.filter(pk__in=self.edge_filter(target), **MEMBER).exclude(pk__in=services.blocked_ids(self.request.user))
         return qs.order_by('first_name', 'username')
 
     def build_list_context(self, items):
@@ -131,7 +131,7 @@ class RequestListCreateView(ListWithContextMixin, generics.ListAPIView):
             target_id = int(request.data.get('user_id'))
         except (TypeError, ValueError):
             raise serializers.ValidationError({'user_id': ['A valid user id is required.']})
-        target = get_object_or_404(User, pk=target_id, is_active=True)
+        target = get_object_or_404(User, pk=target_id, **MEMBER)
         try:
             status_, req = services.send_request(request.user, target)
         except ValueError as e:

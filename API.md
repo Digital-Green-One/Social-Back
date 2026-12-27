@@ -21,7 +21,7 @@ JSON in/out, except upload endpoints which take `multipart/form-data`.
 | | |
 |---|---|
 | `POST /auth/register/` `{username,email,first_name,last_name,password}` | 201 `{access,refresh,user:Me}` |
-| `POST /auth/login/` `{login,password}` (login = username or email) | 200 `{access,refresh,user:Me}` · 401 on bad creds · 429 after 10 failed attempts on the same account name within 15 min (`LOGIN_FAILURE_LIMIT`/`LOGIN_FAILURE_WINDOW`; whatever the source address) |
+| `POST /auth/login/` `{login,password}` (login = username or email) | 200 `{access,refresh,user:Me}` · 401 on bad creds · 403 for a staff account, which signs in through the admin app only (it adds `staff_app: true`) · 429 after 10 failed attempts on the same account name within 15 min (`LOGIN_FAILURE_LIMIT`/`LOGIN_FAILURE_WINDOW`; whatever the source address) |
 | `POST /auth/refresh/` `{refresh}` | 200 `{access,refresh}` (refresh tokens rotate: store the new one) |
 | `POST /auth/logout/` `{refresh}` | 204 |
 | `POST /auth/password/` `{old_password,new_password,refresh?}` | 204. Every other session is revoked; send your own `refresh` token to stay signed in on this device (omit it and all sessions, this one included, must sign in again). |
@@ -184,6 +184,7 @@ verbs: `reaction, comment, reply, share, friend_request, friend_accept, group_jo
 
 # Admin / moderation API (platform staff only)
 Every `/api/admin/*` endpoint requires a logged-in user with `is_staff = true`; everyone else gets **403**. `GET /users/me/` now also returns `is_staff` and `is_superuser`.
+Staff accounts live in the admin app only: for everyone else they do not exist (search, profiles, suggestions, follow, friend requests, new chats, reports and public pages answer as if there were no such person).
 Staff see all content regardless of privacy (needed for moderation). Every change is recorded in the moderation log.
 
 **AdminUser**: `{ id, username, email, full_name, avatar, is_active, is_staff, is_superuser, date_joined, last_login, post_count, comment_count, friend_count, reports_against }`
@@ -195,7 +196,8 @@ Staff see all content regardless of privacy (needed for moderation). Every chang
 | `GET /admin/stats/` | `{ users:{total,active,new_7d,staff}, posts:{total,new_7d,listings}, comments:{total}, groups:{total}, stories_active, reports:{open,total}, tasks_open, jobs_open, orders_paid, seller_checks_waiting, order_problems_open, signups_by_day:[{date,count}], posts_by_day:[{date,count}] }` (last 14 days, oldest first, zero-filled) |
 | `GET /admin/users/?q=&status=all\|active\|inactive\|staff&ordering=` (page) | AdminUser[]. `ordering`: `date_joined`, `-date_joined` (default), `last_login`, `-last_login`, `-post_count`, `-reports_against` |
 | `GET /admin/users/{id}/` | AdminUser + `bio, location, workplace, education, website, birthday, cover, recent_posts: AdminPost[≤5], recent_reports: AdminReport[≤5]` (reports against this user and anything they wrote) |
-| `PATCH /admin/users/{id}/` `{is_active?, is_staff?, note?}` | AdminUser. You can't modify yourself (400). Staff may (de)activate ordinary users; changing `is_staff` or touching staff/superusers needs a superuser (403 otherwise). A deactivated user is logged out and cannot log in. |
+| `POST /admin/users/` `{username, email, first_name, last_name?, password}` (superuser) | 201 AdminUser: a new staff account, by the same rules as `POST /auth/register/`. No email is sent |
+| `PATCH /admin/users/{id}/` `{is_active?, is_staff?, note?}` | AdminUser. You can't modify yourself (400). Staff may (de)activate ordinary users; touching staff needs a superuser (403 otherwise). `is_staff` can only be taken away: `true` for an ordinary account is a 400, because it would lock that person out of Hubbly. A deactivated user is logged out and cannot log in. |
 | `POST /admin/users/{id}/sign-out/` `{note?}` | 204. Ends every session of that account (an access token already out works until it expires, `ACCESS_MINUTES`). Same limits as `PATCH` |
 | `DELETE /admin/users/{id}/?note=` (superuser) | 204. Deletes the account by the same rules as `DELETE /users/me/`: orders and payment records stay, without the name; `400` while it is the only admin of a group with members, or staff are still looking at one of its orders |
 | `GET /admin/posts/?q=&kind=post\|listing\|share&privacy=&author=<username>&group=<id>&reported=1` (cursor, newest first) | AdminPost[] |

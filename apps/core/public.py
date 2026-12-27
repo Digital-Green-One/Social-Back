@@ -20,7 +20,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.marketplace.jobs import open_jobs
 from apps.marketplace.models import Listing, Task
 from apps.posts.models import Post, PostMedia
@@ -66,7 +66,7 @@ class PublicView(APIView):
 def public_posts():
     """The posts a stranger may see: public, personal, not hidden, by an active member, and not a share (a share would
     drag in the visibility of the post it shares)."""
-    return (Post.objects.filter(privacy=Post.PUBLIC, group__isnull=True, is_hidden=False, author__is_active=True)
+    return (Post.objects.filter(privacy=Post.PUBLIC, group__isnull=True, is_hidden=False, author__is_active=True, author__is_staff=False)
             .exclude(kind=Post.SHARE).select_related('author', 'listing').prefetch_related('media'))
 
 
@@ -104,7 +104,7 @@ class PublicProfileView(PublicView):
     """`GET /api/public/users/<username>/`."""
 
     def get(self, request, username):
-        u = get_object_or_404(User.objects.filter(is_active=True), username=username)
+        u = get_object_or_404(User.objects.filter(**MEMBER), username=username)
         return Response({**_person(u), 'bio': snippet(u.bio, 160)})
 
 
@@ -119,7 +119,7 @@ def for_sale():
 def open_tasks():
     if not (settings.FINTECH_ENABLED and settings.FINTECH_DIRECT_ENABLED):      # the same switch as the Tasks pages
         return Task.objects.none()
-    return Task.objects.filter(status=Task.OPEN, poster__is_active=True)
+    return Task.objects.filter(status=Task.OPEN, poster__is_active=True, poster__is_staff=False)
 
 
 def listing_card(post):

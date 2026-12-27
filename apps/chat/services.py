@@ -18,7 +18,7 @@ from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.core.live import jsonable, push
 from apps.friends.services import blocked_ids
 from apps.notifications.services import notify_many
@@ -115,7 +115,7 @@ def people(ids, field='user_ids'):
     ids = list(dict.fromkeys(ids))
     if len(ids) > settings.GROUP_CHAT_MAX_MEMBERS:          # before touching the database: never look up a huge list
         raise serializers.ValidationError({field: [f'A group chat can have at most {settings.GROUP_CHAT_MAX_MEMBERS} people.']})
-    found = {u.pk: u for u in User.objects.filter(pk__in=ids, is_active=True)}
+    found = {u.pk: u for u in User.objects.filter(pk__in=ids, **MEMBER)}
     missing = [i for i in ids if i not in found]
     if missing:
         raise serializers.ValidationError({field: ['Someone you picked does not exist.']})

@@ -21,7 +21,8 @@ from .models import Job
 
 
 def open_jobs():
-    return Job.objects.filter(created_at__gt=timezone.now() - timedelta(days=Job.OPEN_DAYS), poster__is_active=True)
+    return Job.objects.filter(created_at__gt=timezone.now() - timedelta(days=Job.OPEN_DAYS),
+                              poster__is_active=True, poster__is_staff=False)
 
 
 class JobSerializer(serializers.ModelSerializer):

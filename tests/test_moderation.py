@@ -65,11 +65,11 @@ class AdminApiTests(Base):
         self.assertEqual(self.cs.patch(f'/api/admin/users/{self.staff.pk}/', {'is_active': False}, format='json').status_code, 400)  # self
         self.assertEqual(self.cs.patch(f'/api/admin/users/{self.root.pk}/', {'is_active': False}, format='json').status_code, 400)   # superuser
         self.assertEqual(self.cs.patch(f'/api/admin/users/{self.a.pk}/', {'is_staff': True}, format='json').status_code, 403)         # needs superuser
-        self.assertEqual(self.cr.patch(f'/api/admin/users/{self.a.pk}/', {'is_staff': True}, format='json').data['is_staff'], True)
+        self.assertEqual(self.cr.patch(f'/api/admin/users/{self.a.pk}/', {'is_staff': True}, format='json').status_code, 400)         # not even one: add a new account
         other_staff = User.objects.create_user('mod2', 'm2@example.com', 'x-pass-12345', is_staff=True)
         self.assertEqual(self.cs.patch(f'/api/admin/users/{other_staff.pk}/', {'is_active': False}, format='json').status_code, 403)  # staff vs staff
-        self.assertEqual([l['action'] for l in self.cs.get('/api/admin/log/').data['results']][:3],
-                         ['staff_granted', 'user_activated', 'user_deactivated'])
+        self.assertEqual([l['action'] for l in self.cs.get('/api/admin/log/').data['results']][:2],
+                         ['user_activated', 'user_deactivated'])
 
     def test_report_queue_and_resolution(self):
         p = self.post(self.a, 'nasty content', 'friends')

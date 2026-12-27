@@ -154,6 +154,7 @@ class TokenSerializer(serializers.Serializer):
 class LoginSerializer(serializers.Serializer):
     login = serializers.CharField()
     password = serializers.CharField()
+    staff_app = serializers.BooleanField(default=False)     # sent by the admin app, the only place staff sign in
 
 
 class PasswordResetRequestSerializer(serializers.Serializer):

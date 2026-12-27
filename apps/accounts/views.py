@@ -29,7 +29,7 @@ from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
 from . import emailtokens, seller_check
 from .closing import close_account
-from .models import SellerCheck, User
+from .models import MEMBER, SellerCheck, User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
                           PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
                           RegisterSerializer, TokenSerializer, UserWithStatusSerializer)
@@ -141,6 +141,8 @@ class LoginView(AuthThrottleMixin, APIView):
                     cache.add(key, 1, settings.LOGIN_FAILURE_WINDOW)
             return Response({'detail': 'Invalid username/email or password.'}, status=401)
         cache.delete(key)
+        if user.is_staff and not s.validated_data['staff_app']:      # only after the password, so a stranger learns nothing
+            return Response({'detail': 'This is a staff account. Please use the admin app.'}, status=403)
         return token_response(user)
 
 
@@ -217,7 +219,7 @@ class UserSearchView(ListWithContextMixin, generics.ListAPIView):
     serializer_class = UserWithStatusSerializer
 
     def get_queryset(self):
-        qs = User.objects.filter(is_active=True).exclude(pk__in=friend_services.blocked_ids(self.request.user))
+        qs = User.objects.filter(**MEMBER).exclude(pk__in=friend_services.blocked_ids(self.request.user))
         q = (self.request.query_params.get('q') or '').strip()
         for token in q.split()[:4]:
             qs = qs.filter(Q(username__icontains=token) | Q(first_name__icontains=token) | Q(last_name__icontains=token))
@@ -234,7 +236,7 @@ class UserSearchView(ListWithContextMixin, generics.ListAPIView):
 
 class ProfileView(APIView):
     def get(self, request, username):
-        user = get_object_or_404(User, username__iexact=username, is_active=True)
+        user = get_object_or_404(User, username__iexact=username, **MEMBER)
         me = request.user
         # If they blocked me the profile does not exist as far as I can tell.
         if Block.objects.filter(blocker=user, blocked=me).exists():

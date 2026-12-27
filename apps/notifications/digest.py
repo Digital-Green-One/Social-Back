@@ -16,7 +16,7 @@ from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.accounts import emailtokens
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.chat.models import Message
 from apps.core.mail import send_email
 from apps.friends.services import blocked_ids
@@ -75,7 +75,7 @@ def compose(user, notes, senders):
 
 def eligible_users(now):
     gap = now - timedelta(minutes=settings.EMAIL_DIGEST_MIN_GAP_MINUTES)
-    return (User.objects.filter(is_active=True, email_verified=True, email_notifications=True).exclude(email='')
+    return (User.objects.filter(**MEMBER, email_verified=True, email_notifications=True).exclude(email='')
             .filter(Q(last_digest_at__isnull=True) | Q(last_digest_at__lte=gap)))
 
 

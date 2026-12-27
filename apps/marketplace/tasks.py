@@ -11,7 +11,7 @@ from django.db.models import Q
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.chat import services as chat
 from apps.friends.services import is_blocked_between
 from apps.notifications.services import notify, notify_many
@@ -48,7 +48,7 @@ def clean_skills(raw: str) -> str:
 def alert_targets(task: Task) -> list[int]:
     if not task.city:                                # remote work with no city: nobody is "nearby"; saved searches still find it
         return []
-    return list(User.objects.filter(is_active=True, available_now=True, city=task.city).exclude(pk=task.poster_id)
+    return list(User.objects.filter(**MEMBER, available_now=True, city=task.city).exclude(pk=task.poster_id)
                 .values_list('pk', flat=True)[:MAX_ALERTS])
 
 

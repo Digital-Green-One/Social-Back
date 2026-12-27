@@ -14,7 +14,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.core.live import jsonable, push
 from apps.core.mixins import paginate
@@ -112,7 +112,7 @@ class ConversationListCreateView(APIView):
             raise serializers.ValidationError({'user_id': ['A valid user id is required.']})
         if other_id == request.user.pk:
             raise serializers.ValidationError({'detail': 'You cannot message yourself.'})
-        other = get_object_or_404(User, pk=other_id, is_active=True)
+        other = get_object_or_404(User, pk=other_id, **MEMBER)
         if is_blocked_between(request.user, other):
             raise serializers.ValidationError({'detail': 'You cannot message this person.'})
         key = '-'.join(map(str, sorted([request.user.pk, other.pk])))

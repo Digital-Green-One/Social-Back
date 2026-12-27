@@ -6,7 +6,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor
 from apps.friends.services import is_blocked_between
@@ -19,7 +19,7 @@ from .services import NOT_ELIGIBLE, has_dealt_with, rating_summary, with_verifie
 
 
 def seller_or_404(request, username):
-    seller = get_object_or_404(User, username__iexact=username, is_active=True)
+    seller = get_object_or_404(User, username__iexact=username, **MEMBER)
     if is_blocked_between(request.user, seller):  # blocking hides the profile, and its reviews, both ways
         raise Http404
     return seller

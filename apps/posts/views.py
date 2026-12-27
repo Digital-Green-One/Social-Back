@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.accounts.serializers import MiniUserSerializer
 from apps.communities.models import Group, Membership
 from apps.friends.services import blocked_ids, following_ids
@@ -299,6 +299,6 @@ class CommentLikeView(APIView):
 
 class UserPostsView(APIView):
     def get(self, request, username):
-        target = get_object_or_404(User, username__iexact=username, is_active=True)
+        target = get_object_or_404(User, username__iexact=username, **MEMBER)
         qs = visible_posts(request.user).filter(author=target, group__isnull=True).exclude(kind=Post.LISTING)
         return paginate(self, request, annotate_posts(qs, request.user), NewestFirstCursor, PostSerializer)

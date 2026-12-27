@@ -30,7 +30,7 @@ cp .env.example .env            # optional; sensible dev defaults without it
 | `moderator` | `password123` | Staff: can use the admin app |
 | `admin` | `password123` | Superuser: full control in the admin app and Django's `/admin/` |
 
-Log in at the web app (`http://localhost:3100` or wherever you run it) or with `POST /api/auth/login/`. On a database that already has the demo users, `seed_demo` only adds the staff accounts it lacks. Anywhere others can reach, give `admin` its own password: `manage.py changepassword admin`.
+Regular users log in at the web app (`http://localhost:3100` or wherever you run it) or with `POST /api/auth/login/`; the two staff accounts only at the admin app (`http://localhost:3200`). On a database that already has the demo users, `seed_demo` only adds the staff accounts it lacks. Anywhere others can reach, give `admin` its own password: `manage.py changepassword admin`.
 
 ## Tests
 ```bash
@@ -97,8 +97,8 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Not included: full-text search engine, video transcoding, holding money (wallets, escrow, payouts).
 
 ## Safety, moderation and account lifecycle
-- **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate, grant staff - superuser only), posts, comments,
-  **report queue** (dismiss / hide / delete / deactivate author), groups, tasks, jobs, reviews, stories, orders (read-only, never the delivery address), and an **audit log** of every staff action. Superusers can also delete an account. Used by `../social-admin` and the web app's `/admin`.
+- **Staff admin API** (`/api/admin/*`, `is_staff` only): stats, users (deactivate/activate; add staff - superuser only), posts, comments,
+  **report queue** (dismiss / hide / delete / deactivate author), groups, tasks, jobs, reviews, stories, orders (read-only, never the delivery address), and an **audit log** of every staff action. Superusers can also delete an account. Used by `../social-admin`, the only app staff can sign in to: `POST /api/auth/login/` refuses a staff account unless the request says it comes from there, and nobody on Hubbly can find, open or write to one.
 - **Moderator hide** is a flag (`Post.is_hidden`): the post stays visible to its author only; works for group posts; reversible.
 - **New from sellers you follow**: a new listing tells the seller's followers (`new_listing`), once until they open it, and never twice when a saved search already told them. Adds `notifications.0020`.
 - **Reports** (`apps/posts/reports.py`): people can report posts, listings, comments, other people and chat messages. Staff see a copy of what was reported, taken at that moment, and for a message only that message and its photo, never the chat. Adds `posts.0004` and `0005`.

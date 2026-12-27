@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from apps.accounts import seller_check
 from apps.accounts.closing import close_account
 from apps.accounts.models import SellerCheck, User
+from apps.accounts.serializers import RegisterSerializer
 from apps.accounts.views import revoke_sessions
 from apps.communities.models import Group, Membership
 from apps.core.mixins import paginate
@@ -129,6 +130,17 @@ class UserListView(StaffOnly):
         ordering = p.get('ordering') if p.get('ordering') in USER_ORDERING else '-date_joined'
         return paginate(self, request, qs.order_by(ordering, '-id'), StandardPage, AdminUserSerializer)
 
+    @transaction.atomic
+    def post(self, request):
+        """Add a staff account: a new one, because staff accounts cannot use Hubbly itself. Superusers only."""
+        if not request.user.is_superuser:
+            raise PermissionDenied('Only a superuser can add staff.')
+        s = RegisterSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = s.save(is_staff=True)
+        log_action(request.user, 'staff_created', 'user', user.pk, user.username)
+        return Response(AdminUserSerializer(get_object_or_404(admin_users(), pk=user.pk), context={'request': request}).data, status=201)
+
 
 def _account_to_manage(request, pk):
     """The account staff want to act on, once it is one they may act on: never their own, never a superuser, staff only by a superuser."""
@@ -161,13 +173,15 @@ class UserDetailView(StaffOnly):
         d = s.validated_data
         if 'is_staff' in d and not me.is_superuser:
             raise PermissionDenied('Only a superuser can manage staff accounts.')
+        if d.get('is_staff') and not target.is_staff:
+            raise serializers.ValidationError({'is_staff': ['Add a new staff account instead: this person would be locked out of Hubbly.']})
         note = d.get('note', '')
         if 'is_active' in d and d['is_active'] != target.is_active:
             target.is_active = d['is_active']
             log_action(me, 'user_activated' if target.is_active else 'user_deactivated', 'user', target.pk, target.username, note)
         if 'is_staff' in d and d['is_staff'] != target.is_staff:
-            target.is_staff = d['is_staff']
-            log_action(me, 'staff_granted' if target.is_staff else 'staff_revoked', 'user', target.pk, target.username, note)
+            target.is_staff = False
+            log_action(me, 'staff_revoked', 'user', target.pk, target.username, note)
         target.save(update_fields=['is_active', 'is_staff'])
         return Response(AdminUserSerializer(get_object_or_404(admin_users(), pk=pk), context={'request': request}).data)
 

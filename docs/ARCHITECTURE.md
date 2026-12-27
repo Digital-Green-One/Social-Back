@@ -61,8 +61,7 @@ there is no CORS to configure and uploaded files load from the same origin.
 - `src/lib/api.ts`: one `api()` helper – Bearer token, **one shared in-flight token refresh** on 401 then a single retry, DRF error
   flattening, cursor URLs normalised so they work through the proxy.
 - `src/components`: PostCard (reactions, share, save, report, media grid), Comments (threaded), Composer, StoriesBar/Viewer, InfiniteList.
-- `../social-admin`: the separate admin app, on the same `/api/admin/*` endpoints.
-- `src/app/(main)/admin`: staff-only area (guarded in the layout; non-staff never trigger an admin request).
+- `../social-admin`: the separate admin app, on the `/api/admin/*` endpoints, and the only place staff can sign in (`MEMBER` in `apps/accounts/models.py` keeps staff out of everything people see).
 - Plain CSS with variables; light/dark via `prefers-color-scheme`; responsive down to phone width.
 
 ## Testing
@@ -73,10 +72,9 @@ there is no CORS to configure and uploaded files load from the same origin.
   **marketplace trust** (reviews, listing chat, saved-listing alerts), **live updates** (WebSocket pushes, typing), **calls** (1:1 and group
   signalling, call notifications) and **group chats** (roles, what newcomers can read, blocks inside a group, call rooms that belong to a chat,
   removal from a running call). Guards for the important rules were checked by mutation: revert the fix, watch the test fail.
-- **Browser end-to-end** (`social-web/e2e/admin-and-safety.mjs`, drives headless Chrome over CDP with no extra dependencies):
-  37 checks covering login, blocking, the admin report queue, user (de)activation with immediate session kill, password reset
-  through the real UI, and account deletion. `social-web/e2e/marketplace-trust.mjs`: 19 checks for message-seller, the listing card in chat,
-  review gating and posting, and saved-listing alerts. `realtime-chat-and-admin-groups.mjs` (25 checks) covers live delivery and typing over the
+- **Browser end-to-end** (`social-web/e2e/safety.mjs`, drives headless Chrome over CDP with no extra dependencies):
+  login, blocking, staff being refused, password reset through the real UI, and account deletion. `social-web/e2e/marketplace-trust.mjs`: 19 checks for message-seller, the listing card in chat,
+  review gating and posting, and saved-listing alerts. `social-admin/e2e/admin.mjs` covers the admin app. `realtime-chat.mjs` covers live delivery and typing over the
   socket; `calls.mjs` (54), `group-calls.mjs` (70) and `group-chats.mjs` (78) start two to four real Chrome instances with fake media and check
   that real audio and video flow between them (see the web README for how to run them).
 - **CI**: GitHub Actions for both projects (API tests on PostgreSQL; web type-check + production build).

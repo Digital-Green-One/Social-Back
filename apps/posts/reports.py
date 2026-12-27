@@ -9,7 +9,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts.models import MEMBER, User
 from apps.friends.models import Block
 
 from .models import Report
@@ -28,7 +28,7 @@ def _file(request, kind, target_user, excerpt='', find=None):
 
 class ReportUserView(APIView):
     def post(self, request, username):
-        target = get_object_or_404(User, username__iexact=username, is_active=True)
+        target = get_object_or_404(User, username__iexact=username, **MEMBER)
         if Block.objects.filter(blocker=target, blocked=request.user).exists():      # same as their profile: not there
             raise Http404
         # Only an open report is updated: the same person can be reported again after staff have dealt with the first one.

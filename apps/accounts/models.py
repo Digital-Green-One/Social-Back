@@ -5,6 +5,10 @@ from django.db.models.functions import Lower
 from apps.core.uploads import UploadTo
 
 
+# Who people on Hubbly can find, open and write to: `User.objects.filter(**MEMBER)`. Staff accounts belong to the admin app only.
+MEMBER = {'is_active': True, 'is_staff': False}
+
+
 class User(AbstractUser):
     email = models.EmailField()
     avatar = models.ImageField(upload_to=UploadTo('avatars'), null=True, blank=True)
