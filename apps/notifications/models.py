@@ -48,6 +48,8 @@ class Notification(models.Model):
         'task_helper_left': 'can no longer do your task',
         'task_done': 'closed a task as done',
         'task_cancelled': 'cancelled a task you were chosen for',
+        'seller_verified': 'checked your shop: you now have the Verified seller mark',
+        'seller_declined': 'looked at your Verified seller mark: open to see what to do',
         'credits_added': 'added credit to your account',
         'credits_reversed': 'took back credit because a top-up payment was reversed',
     }

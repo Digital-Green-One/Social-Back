@@ -42,7 +42,7 @@ def _url(f):
 
 
 def _person(u):
-    return {'username': u.username, 'name': u.full_name, 'avatar': _url(u.avatar)}
+    return {'username': u.username, 'name': u.full_name, 'avatar': _url(u.avatar), 'verified_seller': u.seller_verified_at is not None}
 
 
 class PublicView(APIView):

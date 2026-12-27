@@ -1,7 +1,8 @@
 from rest_framework import serializers
 
-from apps.accounts.models import User
+from apps.accounts.models import SellerCheck, User
 from apps.accounts.serializers import MiniUserSerializer
+from apps.core.fields import RelativeImageField
 from apps.communities.models import Group
 from apps.communities.serializers import GroupSerializer
 from apps.posts.models import Comment, Post
@@ -122,6 +123,22 @@ class ModerationLogSerializer(serializers.ModelSerializer):
         model = ModerationLog
         fields = ['id', 'admin', 'action', 'target_type', 'target_id', 'target_label', 'note', 'created_at']
         read_only_fields = fields
+
+
+class SellerCheckSerializer(serializers.ModelSerializer):
+    user = MiniUserSerializer(read_only=True)
+    decided_by = MiniUserSerializer(read_only=True, allow_null=True)
+    photo = RelativeImageField(read_only=True)
+
+    class Meta:
+        model = SellerCheck
+        fields = ['id', 'user', 'shop_name', 'photo', 'status', 'reason', 'decided_by', 'sent_at']
+        read_only_fields = fields
+
+
+class SellerDecisionSerializer(serializers.Serializer):
+    approve = serializers.BooleanField()
+    reason = serializers.CharField(required=False, allow_blank=True, max_length=300, default='')
 
 
 class UserPatchSerializer(serializers.Serializer):

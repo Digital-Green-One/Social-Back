@@ -10,7 +10,8 @@ from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.models import User
+from apps.accounts import seller_check
+from apps.accounts.models import SellerCheck, User
 from apps.communities.models import Group, Membership
 from apps.core.mixins import paginate
 from apps.core.pagination import NewestFirstCursor, StandardPage
@@ -21,7 +22,7 @@ from apps.stories.models import Story
 from .models import ModerationLog, log_action
 from .serializers import (AdminCommentSerializer, AdminGroupSerializer, AdminPostSerializer, AdminReportBriefSerializer,
                           AdminReportSerializer, AdminUserDetailSerializer, AdminUserSerializer,
-                          ModerationLogSerializer, ResolveSerializer, UserPatchSerializer)
+                          ModerationLogSerializer, ResolveSerializer, SellerCheckSerializer, SellerDecisionSerializer, UserPatchSerializer)
 
 
 class StaffOnly(APIView):
@@ -316,6 +317,23 @@ class GroupDetailView(StaffOnly):
         log_action(request.user, 'group_deleted', 'group', g.pk, g.name, request.query_params.get('note', ''))
         g.delete()
         return Response(status=204)
+
+
+class SellerCheckListView(StaffOnly):
+    """`?status=pending|approved`: shops waiting for the Verified mark (longest wait first), and those that have it."""
+
+    def get(self, request):
+        status = request.query_params.get('status', SellerCheck.PENDING)
+        qs = SellerCheck.objects.filter(status=status, user__is_active=True).select_related('user', 'decided_by')
+        return paginate(self, request, qs, StandardPage, SellerCheckSerializer)
+
+
+class SellerCheckDecideView(StaffOnly):
+    def post(self, request, pk):
+        s = SellerDecisionSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        get_object_or_404(SellerCheck, pk=pk)
+        return Response(SellerCheckSerializer(seller_check.decide(pk, request.user, **s.validated_data)).data)
 
 
 class LogListView(StaffOnly):

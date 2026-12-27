@@ -7,6 +7,7 @@ from apps.core.fields import RelativeImageField
 from apps.core.places import CITIES
 from apps.core.uploads import sanitize_image, validate_image_file
 
+from . import seller_check
 from .models import User
 
 RESERVED = {'me', 'admin', 'api', 'root', 'support', 'settings'}
@@ -15,11 +16,15 @@ RESERVED = {'me', 'admin', 'api', 'root', 'support', 'settings'}
 class MiniUserSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(read_only=True)
     avatar = RelativeImageField(read_only=True)
+    verified_seller = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'full_name', 'first_name', 'last_name', 'avatar']
+        fields = ['id', 'username', 'full_name', 'first_name', 'last_name', 'avatar', 'verified_seller']
         read_only_fields = fields
+
+    def get_verified_seller(self, obj):
+        return obj.seller_verified_at is not None
 
 
 class UserWithStatusSerializer(MiniUserSerializer):
@@ -91,6 +96,8 @@ class MeUpdateSerializer(serializers.ModelSerializer):
         for field in ('avatar', 'cover'):
             if field in validated and getattr(instance, field):
                 getattr(instance, field).delete(save=False)
+        if instance.seller_verified_at and any(validated.get(f, getattr(instance, f)) != getattr(instance, f) for f in ('first_name', 'last_name')):
+            seller_check.name_changed(instance)
         return super().update(instance, validated)
 
 

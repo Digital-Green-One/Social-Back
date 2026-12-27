@@ -16,5 +16,7 @@ urlpatterns = [
     path('reports/<int:pk>/resolve/', views.ReportResolveView.as_view()),
     path('groups/', views.GroupListView.as_view()),
     path('groups/<int:pk>/', views.GroupDetailView.as_view()),
+    path('seller-checks/', views.SellerCheckListView.as_view()),
+    path('seller-checks/<int:pk>/', views.SellerCheckDecideView.as_view()),
     path('log/', views.LogListView.as_view()),
 ]

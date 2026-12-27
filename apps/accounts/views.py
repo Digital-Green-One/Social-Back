@@ -27,9 +27,9 @@ from apps.friends import services as friend_services
 from apps.communities.models import Membership
 from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
-from . import emailtokens
+from . import emailtokens, seller_check
 from .closing import hand_over_money_records
-from .models import User
+from .models import SellerCheck, User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
                           PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
                           RegisterSerializer, TokenSerializer, UserWithStatusSerializer)
@@ -207,6 +207,20 @@ class MeView(generics.RetrieveUpdateAPIView):
         s.is_valid(raise_exception=True)
         user = s.save()
         return Response(MeSerializer(user).data)
+
+
+class SellerCheckView(APIView):
+    """My request for the Verified seller mark. The photo is never sent back, not even to the seller."""
+
+    def get(self, request):
+        c = SellerCheck.objects.filter(user=request.user).first()
+        return Response({'status': c.status if c else 'none', 'shop_name': c.shop_name if c else '', 'reason': c.reason if c else ''})
+
+    def post(self, request):
+        s = seller_check.SellerCheckInput(data=request.data)
+        s.is_valid(raise_exception=True)
+        seller_check.submit(request.user, **s.validated_data)
+        return self.get(request)
 
 
 class UserSearchView(ListWithContextMixin, generics.ListAPIView):

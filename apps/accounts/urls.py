@@ -9,6 +9,7 @@ from . import views
 urlpatterns = [
     path('me/', views.MeView.as_view()),
     path('me/export/', views.AccountExportView.as_view()),
+    path('me/seller-check/', views.SellerCheckView.as_view()),
     path('blocked/', views.BlockedListView.as_view()),
     path('', views.UserSearchView.as_view()),
     path('<str:username>/', views.ProfileView.as_view()),

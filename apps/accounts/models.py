@@ -27,6 +27,7 @@ class User(AbstractUser):
     # Digest emails about unread notifications and messages; `last_digest_at` spaces them out (see send_notification_emails).
     email_notifications = models.BooleanField(default=True)
     last_digest_at = models.DateTimeField(null=True, blank=True)
+    seller_verified_at = models.DateTimeField(null=True, blank=True)     # staff checked who runs the shop (see seller_check.py); None: no mark
 
     class Meta:
         constraints = [
@@ -45,3 +46,18 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.username
+
+
+class SellerCheck(models.Model):
+    """A seller asking for the Verified mark: one per person, sent again after a "no". The photo is private evidence, kept only until staff decide."""
+    PENDING, APPROVED, DECLINED = 'pending', 'approved', 'declined'
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='seller_check')
+    shop_name = models.CharField(max_length=100)
+    photo = models.ImageField(upload_to=UploadTo('seller-checks'), null=True, blank=True)
+    status = models.CharField(max_length=10, choices=[(s, s) for s in (PENDING, APPROVED, DECLINED)], default=PENDING)
+    reason = models.CharField(max_length=300, blank=True)           # what staff told the seller when it is declined or taken back
+    decided_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    sent_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['sent_at']
