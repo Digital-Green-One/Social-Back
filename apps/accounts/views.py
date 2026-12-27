@@ -28,6 +28,7 @@ from apps.communities.models import Membership
 from apps.friends.models import Block, Follow, Friendship, FriendRequest
 
 from . import emailtokens
+from .closing import hand_over_money_records
 from .models import User
 from .serializers import (LoginSerializer, MeSerializer, MiniUserSerializer, MeUpdateSerializer, PasswordChangeSerializer,
                           PasswordResetConfirmSerializer, PasswordResetRequestSerializer, ProfileSerializer,
@@ -182,7 +183,7 @@ class MeView(generics.RetrieveUpdateAPIView):
 
     @transaction.atomic
     def delete(self, request):
-        """Permanently delete the account (password required). Uploaded files go with it."""
+        """Permanently delete the account (password required). Uploaded files go with it; orders and payment records stay without the name."""
         user = request.user
         if not user.check_password(str(request.data.get('password', ''))):
             raise serializers.ValidationError({'password': ['Password is incorrect.']})
@@ -194,6 +195,7 @@ class MeView(generics.RetrieveUpdateAPIView):
             if others.exists() and not others.filter(role=Membership.ADMIN).exists():
                 raise serializers.ValidationError({'detail': f'You are the only admin of "{m.group.name}". '
                                                              'Promote another admin or delete the group first.'})
+        hand_over_money_records(user)
         for f in (user.avatar, user.cover):
             if f:
                 f.delete(save=False)

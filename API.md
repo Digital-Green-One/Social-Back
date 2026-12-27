@@ -238,7 +238,7 @@ Effects (both directions): neither can see the other's posts, comments, stories,
 | | |
 |---|---|
 | `GET /users/me/export/` | JSON file download (`Content-Disposition: attachment`) with profile, posts, comments, friends, groups, listings, messages you sent. |
-| `DELETE /users/me/` `{password}` | 204: permanently deletes your account, posts, comments, stories, messages and uploaded files. 400 `{password:[...]}` if wrong. Superusers can't self-delete (400). |
+| `DELETE /users/me/` `{password}` | 204: permanently deletes your account, posts, comments, stories, messages and uploaded files. Orders, payment records and credit entries stay, handed to an anonymous "Deleted user" with no contact details; unpaid orders are cancelled. 400 `{detail}` while staff look at a problem with one of your orders. 400 `{password:[...]}` if wrong. Superusers can't self-delete (400). |
 
 ### Live push (WebSocket)
 `ws(s)://<host>/ws/`. The first frame must be `{"type":"auth","token":"<access jwt>"}` within 5 s; the server answers `{"type":"ready"}`
