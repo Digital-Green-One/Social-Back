@@ -27,9 +27,10 @@ cp .env.example .env            # optional; sensible dev defaults without it
 | `carla` | `password123` | Regular user |
 | `dev` | `password123` | Regular user |
 | `eva` | `password123` | Regular user |
-| `moderator` | `password123` | Staff: can open the **Admin** panel in the web app |
+| `moderator` | `password123` | Staff: can use the admin app |
+| `admin` | `password123` | Superuser: full control in the admin app and Django's `/admin/` |
 
-Log in at the web app (`http://localhost:3100` or wherever you run it) or with `POST /api/auth/login/`. Superusers for Django's `/admin/` are created separately with `createsuperuser`.
+Log in at the web app (`http://localhost:3100` or wherever you run it) or with `POST /api/auth/login/`. On a database that already has the demo users, `seed_demo` only adds the staff accounts it lacks. Anywhere others can reach, give `admin` its own password: `manage.py changepassword admin`.
 
 ## Tests
 ```bash

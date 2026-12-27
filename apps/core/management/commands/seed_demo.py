@@ -22,6 +22,8 @@ PEOPLE = [
     ('eva', 'Eva', 'Novak', 'Photographer. New in town.', 'Glasgow', 'Studio E'),
 ]
 
+STAFF = [('moderator', 'Morgan', '(staff)', False), ('admin', 'Hubbly', 'Admin', True)]      # username, first, last, superuser
+
 
 def art(title, c1, c2, size=(900, 600)):
     w, h = size
@@ -58,6 +60,12 @@ class Command(BaseCommand):
         names = [p[0] for p in PEOPLE]
         if opts['reset']:
             User.objects.filter(username__in=names).delete()
+        # Before the check below, so a database seeded earlier gets the ones it lacks. An existing account is never changed.
+        for username, first, last, superuser in STAFF:
+            if not User.objects.filter(username__iexact=username).exists():
+                User.objects.create_user(username=username, email=f'{username}@example.com', password=PASSWORD, first_name=first, last_name=last,
+                                         is_staff=True, is_superuser=superuser, email_verified=True)
+                self.stdout.write(f'Created {username}.')
         if User.objects.filter(username__in=names).exists():
             self.stdout.write('Demo users already exist. Use --reset to recreate.')
             return
@@ -148,10 +156,7 @@ class Command(BaseCommand):
                           ('alice', 'No worries. Parkrun on Saturday?')):
             api[who].post(f'/api/chat/conversations/{conv}/messages/', {'content': text}, format='json')
 
-        # moderation demo: a staff account, user reports and an automatic spam flag
-        if not User.objects.filter(username='moderator').exists():
-            User.objects.create_user(username='moderator', email='moderator@example.com', password=PASSWORD,
-                                     first_name='Morgan', last_name='(staff)', is_staff=True, email_verified=True)
+        # moderation demo: user reports and an automatic spam flag
         api['bob'].post(f'/api/posts/{p4}/report/', {'reason': 'other', 'details': 'Off-topic for this feed'}, format='json')
         api['carla'].post(f'/api/posts/{p4}/report/', {'reason': 'spam', 'details': 'Looks like engagement bait'}, format='json')
         spam_text = 'Click here to win a free phone!!! limited offer, visit my page now'
@@ -160,4 +165,4 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(
             f'Seeded. Log in as {", ".join(names)} (password: {PASSWORD}).\n'
-            f'Admin panel demo: log in as moderator (staff, same password). DEV DATA ONLY.'))
+            f'Admin app: log in as admin (full control) or moderator (staff), same password. DEV DATA ONLY.'))
