@@ -24,8 +24,8 @@ What the code already did right: every upload is a Django `FileField` using the 
 ```
 
 Switching is environment variables only (`S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_CUSTOM_DOMAIN`, `S3_SIGNED_URLS`, ... see
-`.env.example`). Credentials may be omitted so an IAM role supplies them. `django-storages[s3]` is in `requirements-prod.txt`
-only and is imported only when the S3 backend is chosen, so development needs nothing extra. The builder is a pure function,
+`.env.example`). Credentials may be omitted so an IAM role supplies them. `django-storages[s3]` is in `requirements.txt`
+and is imported only when the S3 backend is chosen, so development needs no setup. The builder is a pure function,
 so the configuration is unit-tested without boto3.
 
 **2. What: a kind registry.** `apps/core/uploads.py::classify_upload(f, allow=...)` validates by extension *and content* and

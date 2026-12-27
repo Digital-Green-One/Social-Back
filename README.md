@@ -67,7 +67,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 
 ## Configuration (env vars or `.env`)
 `DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
-`DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT` (install `psycopg[binary]`), `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
+`DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT`, `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
 `REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user), `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` / `EMAIL_ENABLED` / `EMAIL_THROTTLE` and `EMAIL_DIGEST_GRACE_MINUTES` / `EMAIL_DIGEST_MIN_GAP_MINUTES` / `EMAIL_DIGEST_WINDOW_HOURS` (email, off until credentials are set), `PUBLIC_PREVIEWS` and `PUBLIC_THROTTLE` (link previews), `FINTECH_DIRECT_ENABLED` (paying a seller directly, on with the fintech layer), `DEFAULT_CURRENCY` (what new listings are priced in), `PLATFORM_BKASH_NUMBER` / `PLATFORM_NAGAD_NUMBER` / `CREDITS_ENABLED` / `CREDITS_TOPUP_MIN` / `CREDITS_TOPUP_MAX` / `CREDITS_MAX_BALANCE` / `BOOST_PRICES` / `BOOST_MAX_AHEAD_DAYS` / `SPONSORED_COUNT` (credits and boosts, off until a platform number is set), `FRONTEND_URL` (the address inside emailed links).
 
 ## Production checklist
@@ -115,7 +115,7 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - Upgrade ideas and the code location for each are in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Docker
-`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + Redis + this API (daphne, HTTP and WebSockets) + the web app. `requirements-prod.txt` adds gunicorn and the PostgreSQL driver.
+`docker-compose.yml` (in the parent folder of the two projects) starts PostgreSQL + Redis + this API (daphne, HTTP and WebSockets) + the web app. `requirements-prod.txt` adds gunicorn; the PostgreSQL driver and S3 storage are in `requirements.txt`, because hosts such as Vercel install only that file.
 CI (`.github/workflows/ci.yml`) runs `check`, a missing-migrations guard, and the tests against PostgreSQL 16.
 
 ## Engineering notes (read these first)
