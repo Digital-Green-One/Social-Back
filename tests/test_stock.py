@@ -1,7 +1,8 @@
-"""A listing can have several to sell: each settled payment takes one, the last one sells the listing, a refund puts one back."""
+"""A listing can have several to sell: each settled payment takes what was bought, the last one sells the listing, a refund puts it back."""
 from django.test import override_settings
 
 from apps.fintech.direct import sales
+from apps.fintech.models import Order
 from apps.marketplace.models import Listing, Offer
 
 from .base import png
@@ -12,6 +13,7 @@ from .test_fintech_direct import ON, DirectCase
 class StockTests(DirectCase):
     def setUp(self):
         super().setUp()
+        self.cb = self.client_for(self.bob)
         self.patch({'quantity': 2})
 
     def patch(self, body, code=200):
@@ -92,3 +94,44 @@ class StockTests(DirectCase):
         r = self.ca.post('/api/marketplace/listings/', {'title': 'Mug', 'price': '100', 'currency': 'BDT', 'category': 'Other', 'condition': 'new',
                                                         'quantity': '12', 'media': [png()]}, format='multipart')
         self.assertEqual(r.data['listing']['quantity'], 12)
+
+    # ---- several in one order
+    def buy(self, client, n, code=201):
+        r = client.post(f'/api/fintech/direct/listings/{self.lid}/pay/', {'quantity': n}, format='json')
+        self.assertEqual(r.status_code, code, r.content)
+        return r.data
+
+    def test_an_order_for_several_takes_and_gives_back_that_many(self):
+        self.patch({'quantity': 5})
+        o = self.buy(self.cb, 3)
+        self.assertEqual((o['quantity'], o['amount'], self.buy(self.cb, 3)['id']), (3, str(3 * self.listing().price), o['id']))     # a double click is one order
+        self.buy(self.cb, 6, 400)
+        self.buy(self.cb, 0, 400)
+        cats = sales.place(self.listing(), self.cat, 4)                                  # one too many once bob has paid
+        one = sales.confirm_by_seller(Order.objects.get(pk=o['id']), self.amy)
+        cats.refresh_from_db()
+        self.assertEqual((self.state(), cats.status), (('available', 2, None), 'cancelled'))
+        sales.refund(one, self.amy)
+        self.assertEqual(self.state(), ('available', 5, None))
+
+    def test_changing_the_number_replaces_an_open_order_but_not_one_that_was_paid(self):
+        a = self.buy(self.cb, 1)
+        b = self.buy(self.cb, 2)
+        self.assertNotEqual(a['id'], b['id'])
+        Order.objects.filter(pk=b['id']).update(claimed_trx_id='9K4XYZ12AB')
+        self.assertEqual(self.buy(self.cb, 1)['id'], b['id'])
+        self.assertEqual(Order.objects.filter(buyer=self.bob, status='awaiting').count(), 1)
+
+    def test_buying_again_after_paying(self):
+        first = self.pay(self.bob)
+        second = self.buy(self.cb, 1)
+        self.assertNotEqual(first.pk, second['id'])
+        self.assertEqual(self.cb.get(f'/api/fintech/direct/listings/{self.lid}/').data['orders'][0]['id'], second['id'])
+
+    def test_money_for_more_than_is_left_takes_nothing(self):
+        o = sales.place(self.listing(), self.bob, 2)
+        self.patch({'quantity': 1})
+        sales.confirm_by_seller(o, self.amy)
+        self.assertEqual(self.state(), ('available', 1, None))
+        sales.refund(o, self.amy)
+        self.assertEqual(self.state(), ('available', 1, None))

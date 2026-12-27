@@ -22,7 +22,7 @@ class DirectOrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ['id', 'ref', 'kind', 'listing_id', 'task_id', 'title', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
+        fields = ['id', 'ref', 'kind', 'listing_id', 'task_id', 'title', 'quantity', 'buyer', 'seller', 'amount', 'currency', 'status', 'trx_id', 'claim_state', 'evidence', 'pay_to', 'handover_code',
                   'delivery', 'courier', 'tracking_id', 'shipped_at', 'received_at', 'created_at', 'paid_at', 'refunded_at', 'you', 'actions']
         read_only_fields = fields
 
@@ -64,6 +64,10 @@ class DirectOrderSerializer(serializers.ModelSerializer):
 class SellerNumbersInput(serializers.Serializer):
     bkash_number = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
     nagad_number = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+
+
+class PayInput(serializers.Serializer):
+    quantity = serializers.IntegerField(min_value=1, required=False, default=1)
 
 
 class ClaimInput(serializers.Serializer):
@@ -113,7 +117,7 @@ class OrderReportSerializer(serializers.ModelSerializer):
 
     def get_order(self, r):
         o = r.order
-        return {'id': o.pk, 'listing_id': o.listing.post_id if o.listing_id else None, 'title': o.title, 'amount': str(o.amount), 'currency': o.currency,
+        return {'id': o.pk, 'listing_id': o.listing.post_id if o.listing_id else None, 'title': o.title, 'quantity': o.quantity, 'amount': str(o.amount), 'currency': o.currency,
                 'status': o.status, 'evidence': o.evidence, 'trx_id': o.claimed_trx_id, 'created_at': o.created_at, 'paid_at': o.paid_at,
                 'refunded_at': o.refunded_at, 'buyer': MiniUserSerializer(o.buyer).data, 'seller': MiniUserSerializer(o.seller).data}
 

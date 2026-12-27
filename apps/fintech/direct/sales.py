@@ -115,40 +115,46 @@ def refusal(listing: Listing, buyer):
     return None       # a seller with no bKash/Nagad number can still be paid in cash: the order is closed with the handover code
 
 
-def _live(listing, buyer):
-    return Order.objects.select_for_update().filter(listing=listing, buyer=buyer, funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID]).first()
+def _open(listing, buyer):
+    return Order.objects.filter(listing=listing, buyer=buyer, funding=Order.DIRECT, status=Order.AWAITING)
 
 
-def place(listing: Listing, buyer) -> Order:
-    """Start (or return) the buyer's direct order for this listing. Idempotent; a renegotiated price starts a fresh order."""
-    # shortcut: one item per order and one live order per buyer and listing, add an order quantity when buyers want several
+def item_name(o: Order) -> str:
+    return f'{o.title} × {o.quantity}' if o.quantity > 1 else o.title
+
+
+def place(listing: Listing, buyer, quantity: int = 1) -> Order:
+    """Start (or return) the buyer's open order for this listing: one at a time, and another can follow once it is paid. Idempotent; a
+    renegotiated price or another quantity starts a fresh order, unless the buyer already said they paid this one."""
     require_enabled()
     why = refusal(listing, buyer)
     if why:
         if is_blocked_between(listing.post.author, buyer):
             raise PermissionDenied(why)
         raise serializers.ValidationError({'detail': why})
-    amount = q(offer_rules.agreed_price(listing, buyer))
+    if quantity > listing.quantity:
+        raise serializers.ValidationError({'detail': f'Only {listing.quantity} left.'})
+    amount = q(offer_rules.agreed_price(listing, buyer) * quantity)
     if amount <= 0:
         raise serializers.ValidationError({'detail': 'This listing has no price to pay. Ask the seller in the chat.'})
+    if amount >= Decimal('1e12'):                              # what the order's amount column holds
+        raise serializers.ValidationError({'detail': 'That is too much for one order.'})
     seller = listing.post.author
     with transaction.atomic():
-        live = _live(listing, buyer)
-        if live is not None and live.status == Order.PAID:
-            return live
-        if live is not None and live.amount != amount:
+        live = _open(listing, buyer).select_for_update().first()
+        if live is not None and not live.claimed_trx_id and (live.amount, live.quantity) != (amount, quantity):
             live.status = Order.CANCELLED
             live.save(update_fields=['status', 'updated_at'])
             live = None
         if live is None:
-            order = Order(listing=listing, title=listing.title, buyer=buyer, seller=seller, amount=amount, currency=listing.currency,
+            order = Order(listing=listing, title=listing.title, buyer=buyer, seller=seller, quantity=quantity, amount=amount, currency=listing.currency,
                           funding=Order.DIRECT, practice=False, status=Order.AWAITING)
             order.request_key = f'direct:{order.ref}'
             try:
                 with transaction.atomic():
                     order.save()
             except IntegrityError:
-                return Order.objects.get(listing=listing, buyer=buyer, funding=Order.DIRECT, status__in=[Order.AWAITING, Order.PAID])
+                return _open(listing, buyer).get()
             live = order
     return live
 
@@ -302,14 +308,14 @@ def refund(order: Order, seller) -> Order:
         o.save(update_fields=['status', 'refunded_at', 'updated_at'])
         if o.listing_id is not None:
             listing = Listing.objects.select_for_update().get(pk=o.listing_id)
-            if o.took_stock or (listing.status == Listing.SOLD and listing.sold_to_id == o.buyer_id):      # one is back; a listing the seller sold to someone else stays theirs
-                listing.quantity += 1
+            if o.took_stock or (listing.status == Listing.SOLD and listing.sold_to_id == o.buyer_id):      # they are back; a listing the seller sold to someone else stays theirs
+                listing.quantity += o.quantity
                 listing.status, listing.sold_to = Listing.AVAILABLE, None
                 listing.save(update_fields=['quantity', 'status', 'sold_to'])
             notify(o.buyer, o.seller, 'payment_refunded', post=listing.post)
         else:
             notify(o.buyer, o.seller, 'payment_refunded')
-        chat.direct_notice(o.buyer, o.seller, o.seller, f'The seller says they refunded the payment of {o.currency} {o.amount:,.2f} for “{o.title}”.')
+        chat.direct_notice(o.buyer, o.seller, o.seller, f'The seller says they refunded the payment of {o.currency} {o.amount:,.2f} for “{item_name(o)}”.')
     return o
 
 
@@ -371,8 +377,8 @@ def _invite_reviews(o: Order) -> None:
 
 
 def _complete(o: Order, evidence: str) -> None:
-    """Caller holds the order lock and checked it is AWAITING. Marks it paid, takes one off the listing's stock (the last one
-    sells the listing to this buyer), and tells both people."""
+    """Caller holds the order lock and checked it is AWAITING. Marks it paid, takes what was bought off the listing's stock (the last
+    one sells the listing to this buyer), and tells both people."""
     o.status, o.paid_at, o.evidence = Order.PAID, timezone.now(), evidence
     o.save(update_fields=['status', 'paid_at', 'evidence', 'updated_at'])
     seller, buyer = o.seller, o.buyer
@@ -390,10 +396,10 @@ def _complete(o: Order, evidence: str) -> None:
     if o.listing_id is None:
         return
     listing = Listing.objects.select_for_update().get(pk=o.listing_id)
-    if listing.status == Listing.AVAILABLE:
+    if listing.status == Listing.AVAILABLE and listing.quantity >= o.quantity:
         o.took_stock = True
         o.save(update_fields=['took_stock'])
-        listing.quantity -= 1
+        listing.quantity -= o.quantity
         if listing.quantity == 0:
             listing.status, listing.sold_to = Listing.SOLD, buyer
         listing.save(update_fields=['quantity', 'status', 'sold_to'])
@@ -402,13 +408,13 @@ def _complete(o: Order, evidence: str) -> None:
         notify_many(SavedPost.objects.filter(post=listing.post).exclude(user_id=buyer.pk).values_list('user_id', flat=True),
                     seller, 'listing_sold', post=listing.post)
         notify(buyer, seller, 'sold_to_you', post=listing.post)
-    # (a listing already sold to someone else keeps its buyer; the seller is still told that money arrived, and must refund it)
+    # (a listing already sold to someone else, or with too few left, stays as it is; the seller is still told that money arrived, and must refund it)
     notify(seller, buyer, 'payment_received', post=listing.post)
     notify(buyer, seller, 'payment_confirmed', post=listing.post)
     _invite_reviews(o)
-    chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{o.title}” was confirmed{_evidence_phrase(o.evidence)}.')
-    if listing.status == Listing.SOLD:                                # none left: others' open orders are moot
-        Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING).exclude(pk=o.pk).update(status=Order.CANCELLED)
+    chat.direct_notice(buyer, seller, seller, f'Payment of {o.currency} {o.amount:,.2f} for “{item_name(o)}” was confirmed{_evidence_phrase(o.evidence)}.')
+    # open orders for more than what is left (all of them when none are) are moot
+    Order.objects.filter(listing=listing, funding=Order.DIRECT, status=Order.AWAITING, quantity__gt=listing.quantity).exclude(pk=o.pk).update(status=Order.CANCELLED)
 
 
 class OrderSource(engine.Source):

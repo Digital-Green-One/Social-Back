@@ -69,7 +69,7 @@ def verified_sales(user) -> int:
             .exclude(kind=Order.REQUEST).exclude(buyer=user).values('buyer').distinct().count())
 
 
-CSV_HEADER = ['order', 'paid_at', 'listing', 'buyer', 'amount', 'currency', 'status', 'evidence', 'trx_id', 'refunded_at']
+CSV_HEADER = ['order', 'paid_at', 'listing', 'buyer', 'amount', 'currency', 'status', 'evidence', 'trx_id', 'refunded_at', 'quantity']
 
 
 def _safe(v) -> str:
@@ -83,4 +83,4 @@ def sales_rows(seller):
     qs = (_direct(seller).filter(status__in=[Order.PAID, Order.REFUNDED]).select_related('buyer').order_by('paid_at', 'id'))
     for o in qs:
         yield [o.pk, o.paid_at.isoformat() if o.paid_at else '', _safe(o.title), _safe(o.buyer.full_name), f'{o.amount:.2f}', o.currency, o.status,
-               o.evidence, _safe(o.claimed_trx_id), o.refunded_at.isoformat() if o.refunded_at else '']
+               o.evidence, _safe(o.claimed_trx_id), o.refunded_at.isoformat() if o.refunded_at else '', o.quantity]

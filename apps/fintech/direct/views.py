@@ -13,7 +13,7 @@ from apps.core.throttles import KeyedThrottle
 from apps.fintech.models import SmsKey
 
 from . import claims, dashboard, delivery, engine, keys, receipts, reports, sales
-from .serializers import AddressInput, ClaimInput, HandoverInput, ShipInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
+from .serializers import AddressInput, ClaimInput, HandoverInput, PayInput, ShipInput, OrderReportSerializer, ReportInput, ResolveReportInput, DirectOrderSerializer, SellerNumbersInput, SmsInput
 
 
 def _ser(request, orders, many=False):
@@ -91,7 +91,9 @@ class ListingView(APIView):
 class PayView(APIView):
     def post(self, request, post_id):
         post = get_object_or_404(listing_posts(request.user).select_related('listing', 'author'), pk=post_id)
-        o = sales.place(post.listing, request.user)
+        ser = PayInput(data=request.data)
+        ser.is_valid(raise_exception=True)
+        o = sales.place(post.listing, request.user, ser.validated_data['quantity'])
         return Response(_ser(request, Order.objects.select_related('buyer', 'seller', 'listing__post').get(pk=o.pk)), status=201)
 
 

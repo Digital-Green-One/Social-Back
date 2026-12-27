@@ -23,7 +23,7 @@ def _person(u):
 def receipt(order: Order) -> dict:
     if order.funding != Order.DIRECT or order.practice or order.status not in (Order.PAID, Order.REFUNDED):
         raise serializers.ValidationError({'detail': 'There is a receipt once the deal is complete.'})
-    return {'number': order.ref, 'issued_at': order.paid_at, 'item': order.title, 'kind': 'request' if order.kind == Order.REQUEST else 'job' if order.task_id else 'sale',
+    return {'number': order.ref, 'issued_at': order.paid_at, 'item': order.title, 'quantity': order.quantity, 'kind': 'request' if order.kind == Order.REQUEST else 'job' if order.task_id else 'sale',
             'listing_id': order.listing.post_id if order.listing_id else None, 'task_id': order.task_id,
             'amount': f'{order.amount:.2f}', 'currency': order.currency, 'status': order.status,
             'verified_by': EVIDENCE_TEXT.get(order.evidence, ''), 'trx_id': order.claimed_trx_id if order.evidence == 'PAYMENT_RECORD' else '',
@@ -64,5 +64,5 @@ def statement(seller, raw_month: str | None = None) -> dict:
     months = sorted({o.astimezone(DHAKA).strftime('%Y-%m') for o in base.values_list('paid_at', flat=True) if o}, reverse=True)
     return {'month': f'{y:04d}-{m:02d}', 'months': months, 'seller': _person(seller),
             'totals': [{**t, 'sales': f'{t["sales"]:.2f}', 'refunded': f'{t["refunded"]:.2f}'} for t in sorted(totals.values(), key=lambda t: t['currency'])],
-            'rows': [{'order_id': o.pk, 'number': o.ref, 'paid_at': o.paid_at, 'item': o.title, 'buyer': o.buyer.full_name, 'amount': f'{o.amount:.2f}',
+            'rows': [{'order_id': o.pk, 'number': o.ref, 'paid_at': o.paid_at, 'item': sales.item_name(o), 'buyer': o.buyer.full_name, 'amount': f'{o.amount:.2f}',
                       'currency': o.currency, 'status': o.status, 'verified_by': EVIDENCE_TEXT.get(o.evidence, '')} for o in rows]}

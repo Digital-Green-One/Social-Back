@@ -45,6 +45,7 @@ class Order(models.Model):
     kind = models.CharField(max_length=8, default='sale')         # sale (a listing or a task) | request (one person asked another to pay, in a chat)
     buyer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_bought')
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='fintech_orders_sold')
+    quantity = models.PositiveIntegerField(default=1)               # how many of the listing; `amount` is for all of them
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     currency = models.CharField(max_length=3, default='BDT')
     funding = models.CharField(max_length=10, default='direct')
@@ -65,7 +66,7 @@ class Order(models.Model):
     delivery_address = models.CharField(max_length=300, blank=True)
     courier = models.CharField(max_length=40, blank=True)          # direct sales: how it was sent (the seller's word)
     tracking_id = models.CharField(max_length=40, blank=True)
-    took_stock = models.BooleanField(default=False)                 # this sale took one off the listing's quantity: a refund puts it back
+    took_stock = models.BooleanField(default=False)                 # this sale took its `quantity` off the listing's: a refund puts it back
     received_at = models.DateTimeField(null=True, blank=True)       # direct sales: when the buyer said it arrived
     code_tries = models.PositiveSmallIntegerField(default=0)       # wrong handover codes the seller has typed (locked at MAX_CODE_TRIES)
     paid_at = models.DateTimeField(null=True, blank=True)
@@ -77,7 +78,7 @@ class Order(models.Model):
     class Meta:
         ordering = ['-id']
         constraints = [
-            models.UniqueConstraint(fields=['listing', 'buyer'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_buyer'),
+            models.UniqueConstraint(fields=['listing', 'buyer'], condition=Q(funding='direct', status='awaiting'), name='one_open_direct_order_per_buyer'),
             models.UniqueConstraint(fields=['task'], condition=Q(funding='direct', status__in=['awaiting', 'paid']), name='one_live_direct_order_per_task'),
             models.CheckConstraint(condition=Q(amount__gt=0), name='fintech_order_amount_positive'),
         ]
