@@ -1,6 +1,7 @@
 """The delivery of a direct sale: the buyer can say where to send it; once it is settled the seller says it was sent (optionally with a courier and a tracking number) and the buyer says it arrived.
 Nothing here moves money. It gives a sale a visible journey, and a "received" the buyer chose to give. Jobs (tasks) have no delivery."""
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -31,6 +32,12 @@ def _check_open(o: Order) -> None:
 def can_set_address(o: Order, user) -> bool:
     return (o.buyer_id == user.pk and o.funding == Order.DIRECT and not o.task_id and o.kind != Order.REQUEST
             and o.status in (Order.AWAITING, Order.PAID) and not o.shipped_at and not o.received_at)
+
+
+def last_address(user) -> dict | None:
+    """Where this buyer had their last order sent, to fill the form with. It is their own: nobody else is ever given it from here."""
+    return (Order.objects.filter(buyer=user).exclude(delivery_address='').order_by('-id')
+            .values(name=F('delivery_name'), phone=F('delivery_phone'), address=F('delivery_address')).first())
 
 
 def set_address(order: Order, buyer, name: str, phone_no: str, address: str) -> Order:

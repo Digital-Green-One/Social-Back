@@ -52,6 +52,14 @@ class DeliveryTests(Base):
         r = self.cb.post(self.url(oid, 'address'), {}, format='json')
         self.assertEqual((r.data['delivery'], Order.objects.get(pk=oid).delivery_phone), (None, ''))
 
+    def test_the_last_address_is_remembered_for_its_owner_only(self):
+        last = lambda c: c.get('/api/fintech/direct/address/').data['address']
+        self.assertIsNone(last(self.cb))
+        oid = self.sale()
+        self.cb.post(self.url(oid, 'address'), self.ADDRESS, format='json')
+        self.assertEqual(last(self.cb), {**self.ADDRESS, 'phone': '01711111111'})
+        self.assertEqual((last(self.ca), last(self.cc)), (None, None))          # the seller does not get it from here
+
     def test_the_address_is_fixed_once_sent_and_hidden_once_the_deal_is_off(self):
         sent = self.sale()
         self.cb.post(self.url(sent, 'address'), self.ADDRESS, format='json')

@@ -24,6 +24,7 @@ urlpatterns = [
     path('orders/<int:pk>/report/', v.ReportView.as_view()),
     path('admin/reports/', v.StaffReportsView.as_view()),
     path('admin/reports/<int:pk>/resolve/', v.StaffReportResolveView.as_view()),
+    path('address/', v.LastAddressView.as_view()),
     path('purchases/', v.PurchasesView.as_view()),
     path('orders/<int:pk>/cancel/', v.CancelView.as_view()),
 ]

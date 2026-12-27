@@ -138,6 +138,11 @@ class AddressView(APIView):
         return Response(_ser(request, _order_for(request, o.pk)))
 
 
+class LastAddressView(APIView):
+    def get(self, request):
+        return Response({'address': delivery.last_address(request.user)})
+
+
 class ShipView(APIView):
     """The seller records that a settled sale was sent (courier and tracking number are optional)."""
 
