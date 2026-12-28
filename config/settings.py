@@ -30,10 +30,10 @@ def env_list(name, default=''):
 
 
 DEBUG = os.environ.get('DEBUG', 'true').lower() == 'true'
-SECRET_KEY = os.environ.get('SECRET_KEY', '')
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or os.environ.get('SECRET_KEY', '')      # SECRET_KEY: the older name, still set on existing servers
 if not SECRET_KEY:
     if not DEBUG:
-        raise RuntimeError('SECRET_KEY must be set when DEBUG is false')
+        raise RuntimeError('DJANGO_SECRET_KEY must be set when DEBUG is false')
     SECRET_KEY = 'dev-only-insecure-key-change-me-0123456789'
 ALLOWED_HOSTS = env_list('ALLOWED_HOSTS', 'localhost,127.0.0.1')
 
@@ -198,6 +198,9 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = env_list('CORS_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000')
+CORS_ALLOW_ALL_ORIGINS = '*' in CORS_ALLOWED_ORIGINS       # '*' = every website; list the real ones in production
+if CORS_ALLOW_ALL_ORIGINS:
+    CORS_ALLOWED_ORIGINS = []
 CSRF_TRUSTED_ORIGINS = env_list('CSRF_TRUSTED_ORIGINS', '')
 
 if not DEBUG:

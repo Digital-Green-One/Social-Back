@@ -67,12 +67,12 @@ Add a new app with `mkdir apps/<name> && python manage.py startapp <name> apps/<
 - **Chat/notifications** are pushed over a WebSocket (`/ws/`, Django Channels; see [ADR 0006](docs/adr/0006-websockets-with-channels.md)). Sending is still REST. If the socket is down the client falls back to polling. Redis is only needed with more than one process (`REDIS_URL`).
 
 ## Configuration (env vars or `.env`)
-`DEBUG`, `SECRET_KEY` (**required when `DEBUG=false`**), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`,
+`DEBUG`, `DJANGO_SECRET_KEY` (**required when `DEBUG=false`**; the older name `SECRET_KEY` still works), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS` (`*` = every website, for testing), `CSRF_TRUSTED_ORIGINS`,
 `DB_ENGINE=postgres` + `DB_NAME/USER/PASSWORD/HOST/PORT`, `MEDIA_ROOT`, `ACCESS_MINUTES`, `AUTH_THROTTLE`,
 `REDIS_URL` (shared live-push layer and shared rate-limit counters when running more than one process), `STUN_URLS`, `TURN_URLS`, `TURN_SECRET`, `TURN_TTL` (audio/video calls), `GROUP_CALL_MAX` (people per group call), `GROUP_CALL_NOTIFY_MAX` and `GROUP_CALL_NOTIFY_COOLDOWN_SECONDS` (who is told when a call starts, and how often), `GROUP_CHAT_MAX_MEMBERS` (people in a group chat) and `GROUP_CHAT_THROTTLE` (creating group chats and adding people, per user), `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` / `EMAIL_ENABLED` / `EMAIL_THROTTLE` and `EMAIL_DIGEST_GRACE_MINUTES` / `EMAIL_DIGEST_MIN_GAP_MINUTES` / `EMAIL_DIGEST_WINDOW_HOURS` (email, off until credentials are set), `PUBLIC_PREVIEWS` and `PUBLIC_THROTTLE` (link previews), `FINTECH_DIRECT_ENABLED` (paying a seller directly, on with the fintech layer), `DEFAULT_CURRENCY` (what new listings are priced in), `PLATFORM_BKASH_NUMBER` / `PLATFORM_NAGAD_NUMBER` / `CREDITS_ENABLED` / `CREDITS_TOPUP_MIN` / `CREDITS_TOPUP_MAX` / `CREDITS_MAX_BALANCE` / `BOOST_PRICES` / `BOOST_MAX_AHEAD_DAYS` / `SPONSORED_COUNT` (credits and boosts, off until a platform number is set), `FRONTEND_URL` (the address inside emailed links).
 
 ## Production checklist
-- `DEBUG=false`, strong `SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
+- `DEBUG=false`, strong `DJANGO_SECRET_KEY`, real `ALLOWED_HOSTS`, HTTPS, PostgreSQL, run `daphne config.asgi:application` (HTTP + WebSockets) with `REDIS_URL` set when you run more than one process.
 - Serve `MEDIA_ROOT` from nginx or object storage (Django only serves media when `DEBUG=true`); consider re-encoding uploads / virus scanning.
 - Cron: `python manage.py cleanup_stories` hourly (deletes expired stories and their files).
 - Login/register are throttled per IP (`AUTH_THROTTLE`, default 30/min) using Django's cache; use a shared cache (Redis) with several workers.

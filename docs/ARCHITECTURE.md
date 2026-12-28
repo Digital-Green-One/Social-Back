@@ -10,7 +10,7 @@ Browser ──► Next.js 16 (web)  ──/api/*, /media/* proxy──►  Djang
 The browser only ever talks to the Next.js origin. Next proxies `/api` and `/media` to Django (`next.config.mjs` rewrites), so
 there is no CORS to configure and uploaded files load from the same origin.
 
-## Backend (`social-api`) – one app per domain
+## Backend (`social-backend`) – one app per domain
 
 | App | Responsibility |
 |---|---|
@@ -82,5 +82,5 @@ there is no CORS to configure and uploaded files load from the same origin.
 ## Deployment
 
 `docker-compose.yml` (parent folder) runs PostgreSQL + Redis + the API (daphne: HTTP and WebSockets, WhiteNoise for admin assets) + the web app; the API container has a `HEALTHCHECK` on `/api/health/` and the web container waits for it. Production checklist: set
-`SECRET_KEY`, `DEBUG=false`, `HTTPS_ONLY=true` behind a TLS proxy, real `ALLOWED_HOSTS`/`FRONTEND_URL`, SMTP settings, and move media to
+`DJANGO_SECRET_KEY`, `DEBUG=false`, `HTTPS_ONLY=true` behind a TLS proxy, real `ALLOWED_HOSTS`/`FRONTEND_URL`, SMTP settings, and move media to
 object storage (`STORAGE_BACKEND=s3`, see ADR 0011) or nginx.
